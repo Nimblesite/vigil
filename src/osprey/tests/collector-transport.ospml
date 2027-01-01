@@ -1,0 +1,62 @@
+// [SECURITY-COLLECTORS-COMPLETIONS] [SECURITY-COVERAGE]: failed requests cannot clear prior warnings.
+namespace vigiltests
+
+import ui::Doc
+
+(** Every injected error completes the actual outstanding host request. *)
+module CollectorTransport
+    retained session =
+        expect (length (Snap::findings session), 1)
+        finding = listGet (Snap::findings session) 0 ?: JsonNull
+        expect (Doc::text (finding, "status"), "new")
+        expect (Doc::text (finding, "rule"), "hidden-startup")
+
+    started () =
+        saved = WarningAIRun::opened (vigil::Startup, Flags::record ("retained warning", vigil::HiddenStartup))
+        baselines = Snap::step (saved, Drive::completed ("load:baselines", "{\"found\":false}"))
+        history = Snap::step (baselines, Drive::completed ("load:history", "{\"names\":[]}"))
+        pending = Snap::step (history, Drive::completed ("load:latest", "{\"found\":false}"))
+        retained pending
+        pending
+
+    failed (session, stage, area, next) =
+        expect (Snap::tickets session, "scan:${Snap::generation session}:${stage}")
+        expect (Snap::busy session, true)
+        done = Snap::broke (session, stage, "Synthetic ${stage} transport failure")
+        expect (Snap::summary (done, area), "failed:0")
+        expect (Snap::reason (done, area), "Synthetic ${stage} transport failure")
+        expect (contains (Snap::tickets done) "scan:${Snap::generation done}:${next}", true)
+        retained done
+        done
+
+    protectionStep (session, stage, next) =
+        expect (Snap::tickets session, "scan:${Snap::generation session}:${stage}")
+        done = Snap::broke (session, stage, "Synthetic ${stage} transport failure")
+        expect (Snap::tickets done, "scan:${Snap::generation done}:${next}")
+        retained done
+        done
+
+    protection session =
+        sealed = protectionStep (session, "sip", "ssv")
+        gatekeeper = protectionStep (sealed, "ssv", "gatekeeper")
+        packages = protectionStep (gatekeeper, "gatekeeper", "cellars")
+        expect (Snap::summary (packages, vigil::Protection), "partial:0")
+        forEachList ["sip", "ssv", "gatekeeper"] (\stage => expect (contains (Snap::reason (packages, vigil::Protection)) "Synthetic ${stage} transport failure", true))
+        packages
+
+    (** A completely failed rescan remains failed/partial and keeps the original startup warning. *)
+    export run () =
+        processes = failed (started (), "apps-roots", vigil::Apps, "ps")
+        startup = failed (processes, "ps", vigil::Processes, "launch-roots")
+        files = failed (startup, "launch-roots", vigil::Startup, "files")
+        settings = failed (files, "files", vigil::Files, "sip")
+        network = failed (protection settings, "cellars", vigil::Packages, "sockets")
+        archive = failed (network, "sockets", vigil::Network, "history")
+        expect (Snap::busy archive, false)
+        done = Snap::broke (archive, "history", "Synthetic history transport failure")
+        expect (contains (Snap::alerts done) "Synthetic history transport failure", true)
+        expect (Snap::busy done, false)
+        retained done
+
+collectorTransportSuite () =
+    test ("host transport failures remain failed or partial and cannot resolve an earlier startup warning", \() => CollectorTransport::run ())

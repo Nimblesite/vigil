@@ -1,0 +1,81 @@
+// [SECURITY-APPS-VULNERABILITIES] [SECURITY-COVERAGE-HONESTY]: the Apps list
+// stays hidden until every app has a check outcome; each row then says what
+// was checked and what it found, in words and a symbol, never colour alone.
+namespace vigil
+
+import ui::Lists
+import ui::Ui
+
+(** The approval, run control and pre-check page for the app check ([SECURITY-APPS-VULNERABILITIES]). *)
+module AppView
+    disclosure = "Vigil verifies each app’s code signature, reviewed publisher and signed version locally with codesign, then sends NIST NVD (services.nvd.nist.gov) only the reviewed product identity, for example cpe:2.3:a:mozilla:firefox. Installed versions and macOS conditions are evaluated locally against the returned candidates. No paths, file contents, account names or device identifiers are sent. NVD asks for six seconds between requests, so a full check takes several minutes. This check is off until you approve each run."
+
+    (** Approval and the run control; approval lasts for one run. *)
+    export controls () =
+        query = Watch::query ()
+        idle = (Watch::activity ()).busy == false
+        Ui::column [Ui::text disclosure, Ui::toggle ("Allow this app check’s requests to NIST NVD", query.consent, Acts::turn Consent), Ui::action ("Check apps for known vulnerabilities", "checkmark.shield", ui::Prominent, idle && query.consent, Acts::collect CheckApps)]
+
+    reason () = match Watch::section (Apps)
+        Error _ => "The app inventory has not been collected. Refresh, then approve the check below."
+        Success section => "${length section.records} apps collected and not yet checked. Approve and run the check below; the list appears once every app has a result."
+
+    (** The pre-check page: no app list, empty verdict or success badge. *)
+    export page () = Workspace::checkPage (Apps, "Apps", "Checks required", reason (), controls ())
+
+(** An app's check outcome as badges: what was verified and what NVD lists ([DESIGN-STATUS]). *)
+module AppBadges
+    signed<A> : Evidence -> List<ui::Node<A>>
+    signed record = Shared::when (Facts::get (record.facts, "signing") == "valid", Ui::badge ("Signature valid", "checkmark.seal", ui::Secondary))
+
+    listed record = "${Facts::get (record.facts, "app.count")} CVEs listed for ${Facts::get (record.facts, "version")}"
+
+    outcome<A> : Evidence -> List<ui::Node<A>>
+    outcome record = match Facts::get (record.facts, "app.check")
+        "affected" => [Ui::badge (listed record, "exclamationmark.shield.fill", ui::Danger)]
+        "clear" => [Ui::badge ("No NVD CVE for ${Facts::get (record.facts, "version")}", "checkmark.shield", ui::Secondary)]
+        "unlisted" => [Ui::badge ("No reviewed NVD identity", "info.circle", ui::Secondary)]
+        "unversioned" => [Ui::badge ("Version not comparable", "questionmark.circle", ui::Caution)]
+        "identity-unverified" => [Ui::badge ("Publisher identity unverified", "questionmark.circle", ui::Caution)]
+        "failed" => [Ui::badge ("NVD check failed", "exclamationmark.circle", ui::Caution)]
+        _ => []
+
+    exploited<A> : Evidence -> List<ui::Node<A>>
+    exploited record = Shared::when (Facts::get (record.facts, "app.exploited") != "", Ui::badge ("Known exploited (CISA KEV)", "exclamationmark.octagon.fill", ui::Danger))
+
+    (** Every badge an app's checks earned; a record never checked earns none. *)
+    export all<A> : Evidence -> List<ui::Node<A>>
+    all record = listConcat (listConcat (signed record) (outcome record)) (exploited record)
+
+    result record = match Facts::get (record.facts, "app.check")
+        "affected" => "Applicable CVEs listed by NVD"
+        "clear" => "No published CVE lists this version"
+        "unlisted" => "Not queried: no reviewed NVD product identity"
+        "unversioned" => "Not queried: version cannot be compared"
+        "unverified" => "Not queried: signature did not validate"
+        "identity-unverified" => "Not queried: publisher and signed version unverified"
+        "failed" => "Check failed; earlier warnings remain unresolved"
+        _ => "No app check recorded"
+
+    (** The vulnerability check's receipt: database, identity, request, candidates, matches and time. *)
+    export details<A> : (Evidence, string) -> List<ui::Node<A>>
+    details (record, completed) =
+        nvd = CheckDetails::factPairs (record, [
+            Facts::fact ("Product identity (CPE)", "app.cpe"), Facts::fact ("NVD request", "app.query"),
+            Facts::fact ("NVD candidates evaluated", "app.candidates"), Facts::fact ("Applicable CVEs", "app.cves"),
+            Facts::fact ("Highest severity", "app.highest"), Facts::fact ("Known exploited (CISA KEV, via NVD)", "app.exploited"),
+            Facts::fact ("NVD data as of", "app.nvdTime"),
+        ])
+        publisher = CheckDetails::factPairs (record, [
+            Facts::fact ("Vulnerability check problem", "app.problem"),
+            Facts::fact ("Publisher authentication", "app.publisher.result"), Facts::fact ("Reviewed publisher source", "app.publisher.source"),
+            Facts::fact ("Signed-metadata requirement", "app.publisher.requirement"), Facts::fact ("Publisher check exit status", "app.publisher.exit"),
+            Facts::fact ("Publisher check completed (Unix seconds)", "app.publisher.completed"),
+        ])
+        Lists::flatten [
+            [Ui::pair ("Vulnerability database", CheckDetails::factValue (record, "app.database")), Ui::pair ("Vulnerability result", result record)],
+            nvd,
+            [Ui::pair ("Vulnerability check completed", completed)],
+            publisher,
+            [Ui::caption "Each CVE’s own NVD configurations are evaluated for this exact version on macOS. NVD lists published CVEs only: none listed does not establish safety."],
+        ]

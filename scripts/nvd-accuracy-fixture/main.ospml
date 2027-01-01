@@ -1,0 +1,90 @@
+// [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]: no assumed prerequisites or ignored constraints.
+namespace nvdproof
+
+import ui::Doc
+import vigil::Nvd
+import vigil::Availability
+
+cpe () = "cpe:2.3:a:example:browser:1.2.3:*:*:*:*:macos:*:*"
+target () = "{\"vulnerable\":true,\"criteria\":\"cpe:2.3:a:example:browser:*:*:*:*:*:macos:*:*\"}"
+
+test ("authenticated app checks are available while unfinished source assessments stay hidden", \() =>
+    expect (Availability::visible vigil::Apps, true)
+    expect (Availability::visible vigil::Packages, false)
+    expect (Availability::visible vigil::Advisories, false))
+
+conditional condition =
+    application = target ()
+    Doc::parse "{\"configurations\":[{\"operator\":\"AND\",\"nodes\":[{\"operator\":\"OR\",\"cpeMatch\":[${application}]},{\"operator\":\"OR\",\"cpeMatch\":[${condition}]}]}]}"
+
+configured criteria = Doc::parse "{\"configurations\":[{\"nodes\":[{\"operator\":\"OR\",\"cpeMatch\":[{\"vulnerable\":true,\"criteria\":\"${criteria}\"}]}]}]}"
+
+emptyContext () = vigil::CpeContext(contextOs = "", contextNames = [])
+
+test ("unconditional exact product matches while an unrelated product does not", \() =>
+    application = target ()
+    record = Doc::parse "{\"configurations\":[{\"nodes\":[{\"operator\":\"OR\",\"cpeMatch\":[${application}]}]}]}"
+    expect (Nvd::applies (record, cpe ()), true)
+    expect (Nvd::applies (record, "cpe:2.3:a:other:product:1.2.3:*:*:*:*:macos:*:*"), false))
+
+// NVD: both nodes' criteria "must be present before a vulnerability applies".
+// https://nvd.nist.gov/vuln/Vulnerability-Detail-Pages
+test ("an unobserved prerequisite application cannot establish vulnerability applicability", \() =>
+    record = conditional "{\"vulnerable\":false,\"criteria\":\"cpe:2.3:a:other:required_addon:1.0:*:*:*:*:*:*:*\"}"
+    expect (Nvd::applies (record, cpe ()), false))
+
+test ("a macOS name alone cannot establish an unobserved OS version prerequisite", \() =>
+    record = conditional "{\"vulnerable\":false,\"criteria\":\"cpe:2.3:o:apple:macos:99.0:*:*:*:*:*:*:*\"}"
+    expect (Nvd::applies (record, cpe ()), false))
+
+test ("unsupported version schemes cannot receive a guessed lexical range order", \() =>
+    expect (Nvd::comparable "1.0rc1", false)
+    expect (Nvd::comparable "1.0_1", false)
+    expect (Nvd::comparable "1.2.3", true))
+
+test ("literal CPE versions are not made equal by padding numeric segments", \() =>
+    record = Doc::parse "{\"configurations\":[{\"nodes\":[{\"operator\":\"OR\",\"cpeMatch\":[{\"vulnerable\":true,\"criteria\":\"cpe:2.3:a:example:browser:1.2.3.0:*:*:*:*:*:*:*\"}]}]}]}"
+    expect (Nvd::applies (record, cpe ()), false))
+
+test ("a wrongly typed affected version bound rejects the page instead of broadening applicability", \() =>
+    text = "{\"format\":\"NVD_CVE\",\"timestamp\":\"2026-10-27T00:00:00Z\",\"totalResults\":1,\"startIndex\":0,\"resultsPerPage\":1,\"vulnerabilities\":[{\"cve\":{\"id\":\"CVE-2026-12345\",\"configurations\":[{\"nodes\":[{\"operator\":\"OR\",\"cpeMatch\":[{\"vulnerable\":true,\"criteria\":\"cpe:2.3:a:example:browser:*:*:*:*:*:macos:*:*\",\"versionEndIncluding\":7}]}]}]}}]}"
+    rejected = match Nvd::read text
+        Error _ => true
+        Success _ => false
+    expect (rejected, true))
+
+test ("missing and unanalysed applicability remains unknown rather than no matches", \() =>
+    expect (Nvd::verdict (Doc::parse "{\"id\":\"CVE-2026-12345\"}", cpe ()), "unknown")
+    expect (Nvd::verdict (Doc::parse "{\"configurations\":[]}", cpe ()), "unknown"))
+
+test ("OS version prerequisites require and use the positive local OS observation", \() =>
+    record = conditional "{\"vulnerable\":false,\"criteria\":\"cpe:2.3:o:apple:macos:13.0.0:*:*:*:*:*:*:*\"}"
+    matching = vigil::CpeContext(contextOs = "cpe:2.3:o:apple:macos:13.0.0", contextNames = [])
+    different = vigil::CpeContext(contextOs = "cpe:2.3:o:apple:macos:14.0.0", contextNames = [])
+    expect ((Nvd::classification (record, cpe (), emptyContext ())) == (vigil::CpeUnknown), true)
+    expect ((Nvd::classification (record, cpe (), matching)) == (vigil::CpeTrue), true)
+    expect ((Nvd::classification (record, cpe (), different)) == (vigil::CpeFalse), true))
+
+test ("software prerequisites become satisfied only by explicit matching observations", \() =>
+    prerequisite = "cpe:2.3:a:other:required_addon:1.0:*:*:*:*:*:*:*"
+    record = conditional "{\"vulnerable\":false,\"criteria\":\"${prerequisite}\"}"
+    present = vigil::CpeContext(contextOs = "", contextNames = [prerequisite])
+    expect ((Nvd::classification (record, cpe (), emptyContext ())) == (vigil::CpeUnknown), true)
+    expect ((Nvd::classification (record, cpe (), present)) == (vigil::CpeTrue), true))
+
+test ("unobserved CPE qualifiers and hardware cannot be ignored", \() =>
+    update = configured "cpe:2.3:a:example:browser:1.2.3:beta:*:*:*:macos:*:*"
+    hardware = configured "cpe:2.3:a:example:browser:1.2.3:*:*:*:*:macos:x86:*"
+    expect ((Nvd::classification (update, cpe (), emptyContext ())) == (vigil::CpeUnknown), true)
+    expect ((Nvd::classification (hardware, cpe (), emptyContext ())) == (vigil::CpeUnknown), true)
+    expect ((Nvd::classification (hardware, "cpe:2.3:a:example:browser:1.2.3:*:*:*:*:macos:arm64:*", emptyContext ())) == (vigil::CpeFalse), true))
+
+test ("a negated literal-version exception preserves affected versions outside the exception", \() =>
+    record = Doc::parse "{\"configurations\":[{\"negate\":true,\"nodes\":[{\"operator\":\"OR\",\"cpeMatch\":[{\"vulnerable\":true,\"criteria\":\"cpe:2.3:a:example:browser:1.0:*:*:*:*:*:*:*\"}]}]}]}"
+    expect ((Nvd::classification (record, cpe (), emptyContext ())) == (vigil::CpeTrue), true)
+    expect ((Nvd::classification (record, "cpe:2.3:a:example:browser:1.0:*:*:*:*:macos:*:*", emptyContext ())) == (vigil::CpeFalse), true))
+
+test ("a true unrelated branch cannot turn an explicitly negated target into an affected target", \() =>
+    record = Doc::parse "{\"configurations\":[{\"operator\":\"OR\",\"nodes\":[{\"operator\":\"OR\",\"negate\":true,\"cpeMatch\":[{\"vulnerable\":true,\"criteria\":\"cpe:2.3:a:example:browser:1.2.3:*:*:*:*:*:*:*\"}]},{\"operator\":\"OR\",\"cpeMatch\":[{\"vulnerable\":false,\"criteria\":\"cpe:2.3:o:apple:macos:*:*:*:*:*:*:*:*\"}]}]}]}"
+    context = vigil::CpeContext(contextOs = "cpe:2.3:o:apple:macos:13.0.0", contextNames = [])
+    expect ((Nvd::classification (record, cpe (), context)) == (vigil::CpeFalse), true))

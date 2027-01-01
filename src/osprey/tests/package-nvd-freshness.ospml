@@ -1,0 +1,63 @@
+// [SECURITY-PACKAGES-SOURCES-NVD-FRESHNESS]: source responses cannot renew installed evidence.
+namespace vigiltests
+
+import vigil::Facts
+import vigil::PackageNvdData
+
+(** Actual approval and completion controls with stale or changed receipt evidence. *)
+module PackageNvdAge
+    late = 1700086401
+
+    held (session, record) =
+        section = Snap::section (session, vigil::Packages) ?: vigil::Flow::failed (vigil::Packages, "Missing fixture", 0)
+        Snap::hold (session, "section/packages", vigil::Codec::sectionText (section(records = [record])))
+
+    changed (session, key, value) =
+        record = Snap::record (session, vigil::Packages, 0)
+        held (session, record(facts = Facts::set (record.facts, key, value)))
+
+    rejected session =
+        record = Snap::record (session, vigil::Packages, 0)
+        expect (PackageNvdData::value (record, "result"), "failed")
+        expect (contains (PackageNvdData::value (record, "problem")) "refresh receipts", true)
+        expect (PackageNvdData::value (record, "cves"), "")
+        expect (Facts::get (record.facts, "package.cves"), "")
+        expect (record.rule == vigil::PackageVulnerability, false)
+        expect (Snap::busy session, false)
+        saved = ObservationComponent::post (session, Drive::completed ("save:latest", "{}"))
+        expect (Snap::tickets saved, "")
+
+    outdated stamp =
+        asked = changed (PackageNvdRun::asked (), "version.observedAt", stamp)
+        done = PackageRun::ran (asked, 0, SourceComponent::empty (), "")
+        rejected done
+        expect (PackageNvdData::value (Snap::record (done, vigil::Packages, 0), "query"), "")
+        expect (PackageNvdData::value (Snap::record (done, vigil::Packages, 0), "requestedAt"), "")
+
+    answered (session, now) =
+        page = PackageNvdProof::page (1, [PackageNvdProof::entry (KevAge::identifier, "")])
+        ObservationComponent::post (Snap::hold (session, "work/nvd", page), Drive::completedAt ("scan:${Snap::generation session}:package-nvd-page", "{\"status\":200}", now))
+
+    (** Zero, negative, expired, future and malformed receipt clocks cannot initiate discovery. *)
+    export beforeRequest () = forEachList ["0", "-1", "1699913605", "1700000007", "not-a-time"] outdated
+
+    (** A response must still belong to the same current receipt and follow its request. *)
+    export beforeResponse () =
+        asked = PackageNvdProof::queried (PackageNvdRun::started ())
+        rejected (answered (asked, late))
+        rejected (answered (asked, 1700000005))
+        rejected (answered (changed (asked, "version", "1.2.13"), 1700000006))
+        rejected (answered (changed (asked, "version.observedAt", "1700000001"), 1700000006))
+
+    (** Expiry during pacing stops the next network request; a fresh receipt still works. *)
+    export beforeNextRequest () =
+        paced = PackageNvdProof::command (PackageNvdRun::started (), "package-nvd-os", "13.0.0")
+        done = ObservationComponent::post (Snap::hold (paced, "work/run", ""), Drive::completedAt ("scan:${Snap::generation paced}:package-nvd-pace", "{\"status\":0,\"stderr\":\"\"}", late))
+        rejected done
+        expect (PackageNvdData::value (Snap::record (done, vigil::Packages, 0), "query"), "")
+        PackageNvdProof::positive ()
+
+packageNvdFreshnessSuite () =
+    test ("NVD discovery refuses invalid receipt ages before sending a request", \() => PackageNvdAge::beforeRequest ())
+    test ("NVD responses cannot establish current matches for expired or changed receipts", \() => PackageNvdAge::beforeResponse ())
+    test ("NVD rechecks receipt age after pacing while retaining fresh positive controls", \() => PackageNvdAge::beforeNextRequest ())

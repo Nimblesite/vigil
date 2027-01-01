@@ -1,0 +1,68 @@
+// [SECURITY-ADVISORIES-KEV-FRESHNESS]: elapsed time, not only coverage flags, limits observation reuse.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+import vigil::Rules
+import vigil::Time
+
+(** Real authenticated checks and catalog controls with deterministic advancing host time. *)
+module KevAge
+    (** Synthetic catalog and NVD identifier, unrelated to device evidence. *)
+    export identifier = "CVE-2023-0001"
+    (** Deterministic successful host-check completion time. *)
+    export base = 1700000006
+
+    feed () = replace (Advisory::catalog (1, [Advisory::entry identifier])) "2026-10-25T00:00:00.0000Z" "2023-11-15T00:00:00Z" ?: ""
+
+    (** Download through real catalog controls at the supplied advancing host time. *)
+    export catalog (session, now) =
+        opened = Snap::stepWith (session, Drive::choseAt ("sidebar", Snap::revision (session, "sidebar"), 0, "advisories", now), ObservationComponent::render)
+        asked = ObservationComponent::toolbarAt (opened, "Download CISA catalog", now)
+        expect (Snap::tickets asked, "scan:${Snap::generation asked}:kev")
+        expect (Doc::text (Snap::request asked, "url"), vigil::Catalog::feed)
+        expect (Doc::text (Snap::request asked, "body"), "")
+        done = ObservationComponent::post (Snap::hold (asked, "work/http", feed ()), Drive::completedAt ("scan:${Snap::generation asked}:kev", "{\"status\":200}", now))
+        expect (Snap::busy done, false)
+        done
+
+    fresh session =
+        record = KevRun::entry (session, identifier)
+        expect (Facts::get (record.facts, "applicability"), "matched")
+        expect (contains (Facts::get (record.facts, "check.kev.installed")) "1.2.3 (Apps · NIST NVD)", true)
+        expect (Rules::key record.rule, "known-exploited")
+
+    (** Require that invalid-age observations neither match nor resolve a warning. *)
+    export expired session =
+        record = KevRun::entry (session, identifier)
+        KevRun::unassessed record
+
+    (** Expiry alone cannot be bypassed by an unchanged available coverage flag. *)
+    export available () =
+        checked = KevAuthenticated::checked (NvdRun::page [NvdRun::cve (identifier, "")])
+        recent = catalog (checked, satSub (satAdd base (Time::days 1)) 1)
+        fresh recent
+        old = catalog (recent, satAdd (satAdd base (Time::days 1)) 1)
+        expect ((Snap::section (old, vigil::Apps) ?: vigil::Flow::failed (vigil::Apps, "Missing fixture", 0)).coverage == vigil::Available, true)
+        expired old
+        kept = filterList (Snap::findings old, \finding => Doc::text (finding, "rule") == "known-exploited")
+        expect (length kept, 1)
+        expect (Doc::text (listGet kept 0 ?: JsonNull, "status") == "resolved", false)
+
+    failure (pending, now) = ObservationComponent::post (pending, Drive::failedAt ("scan:${Snap::generation pending}:check-pace", "Synthetic cancellation after sleep", now))
+
+    (** A late failure may be recent, while the authenticated version observation is old. *)
+    export partial () =
+        pending = KevAuthenticated::checked (NvdPage::page (0, 1, 2, [NvdRun::cve (identifier, "")]))
+        expect (Snap::tickets pending, "scan:1:check-pace")
+        recent = catalog (failure (pending, base), satSub (satAdd base (Time::days 1)) 1)
+        fresh recent
+        late = satAdd (satAdd base (Time::days 1)) 1
+        failed = failure (pending, late)
+        expect (Walk::fact (failed, "/fixture/Firefox.app", "app.checkedAt"), toString late)
+        expect (Walk::fact (failed, "/fixture/Firefox.app", "app.check"), "affected")
+        expired (catalog (failed, satAdd late 1))
+
+kevObservationAgeSuite () =
+    test ("available app observations expire for KEV correlation without clearing the recorded warning", \() => KevAge::available ())
+    test ("a recent page failure cannot refresh an old authenticated version into a current KEV match", \() => KevAge::partial ())

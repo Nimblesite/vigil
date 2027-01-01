@@ -1,0 +1,41 @@
+// [SECURITY-PROTECTION-UNKNOWN]: csrutil authenticated-root status omits a period.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+import vigil::Rules
+
+(** Exercise the real signed-system-volume collection and retained finding. *)
+module ProtectionFormat
+    (** Complete all protection commands with the supplied authenticated-root output. *)
+    export completed (session, output) =
+        sip = Snap::ran (ProtectionChecks::asked session, "sip", 0, "System Integrity Protection status: enabled.", "")
+        sealed = Snap::ran (sip, "ssv", 0, output, "")
+        Mac::network (Mac::packages (Snap::ran (sealed, "gatekeeper", 0, "assessments enabled", "")))
+
+    (** Locate the signed-system-volume finding by its stable rule and heading. *)
+    export finding session = listGet (filterList (Snap::findings session, \item => Doc::text (Doc::field (item, "evidence"), "title") == "Signed system volume")) 0 ?: JsonNull
+
+protectionStatusFormatSuite () =
+    test ("periodless authenticated-root disabled output raises a warning with inspectable evidence", \() =>
+        done = ProtectionFormat::completed (Snap::launched (), "Authenticated Root status: disabled\n")
+        expect (Snap::summary (done, vigil::Protection), "available:3")
+        record = Snap::record (done, vigil::Protection, 1)
+        expect (Facts::get (record.facts, "disabled"), "true")
+        expect (Rules::key record.rule, "protection-disabled")
+        expect (Doc::text (ProtectionFormat::finding done, "status"), "new")
+        inspected = CheckResultWorkflow::inspect (done, vigil::Protection, 1, "Setting reported disabled")
+        expect (contains (Doc::write (Snap::rendered (inspected, "detail"))) "Authenticated Root status: disabled", true)
+        expect (contains (Doc::write (Snap::rendered (inspected, "attention"))) "Protection reported off", true))
+    test ("only exact periodless enabled output resolves a prior signed-system-volume warning", \() =>
+        first = ProtectionFormat::completed (Snap::launched (), "Authenticated Root status: disabled.")
+        expect (Doc::text (ProtectionFormat::finding first, "status"), "new")
+        ambiguous = ProtectionFormat::completed (Snap::toolbar (first, 0), "Authenticated Root status: enabled\nAuthenticated Root status: disabled")
+        expect (Snap::summary (ambiguous, vigil::Protection), "partial:3")
+        expect (Doc::text (ProtectionFormat::finding ambiguous, "status"), "new")
+        done = ProtectionFormat::completed (Snap::toolbar (ambiguous, 0), "Authenticated Root status: enabled\n")
+        expect (Snap::summary (done, vigil::Protection), "available:3")
+        expect (Facts::get ((Snap::record (done, vigil::Protection, 1)).facts, "disabled"), "false")
+        expect (Doc::text (ProtectionFormat::finding done, "status"), "resolved")
+        inspected = CheckResultWorkflow::inspect (done, vigil::Protection, 1, "Setting reported enabled")
+        expect (Rules::key (Snap::record (inspected, vigil::Protection, 1)).rule, "information"))

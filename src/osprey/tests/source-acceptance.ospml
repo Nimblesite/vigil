@@ -1,0 +1,12 @@
+// [SECURITY-APPS-VULNERABILITIES-IDENTITY] [SECURITY-ADVISORIES-KEV-IDENTITY] [SECURITY-CHECK-PROVENANCE]
+namespace vigiltests
+
+reviewedPublisherAcceptanceSuite () =
+    publisherTailscaleSuite ()
+    publisherVSCodeSuite ()
+
+sourceReleaseAcceptanceSuite () =
+    reviewedPublisherAcceptanceSuite ()
+    kevStaleSuite ()
+    kevAuthenticatedSuite ()
+    packageNvdFailureSuite ()

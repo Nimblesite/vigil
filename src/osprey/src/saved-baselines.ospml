@@ -1,0 +1,24 @@
+// [SECURITY-EVIDENCE-STORED-BASELINES] Validate stored models before defaulting readers run.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+
+(** Local observations retain their generated model shape; they never certify a trusted origin. *)
+module SavedBaselines
+    fields doc = Shapes::texts (doc, ["path", "sha256"]) && Lists::all (["bytes", "device", "inode", "observed"], \key => Shapes::number (doc, key))
+
+    path text = startsWith text "/" && byteLength text <= 4096 && Lists::all (range (0, byteLength text) |> toList, \index => (byteAt text index ?: 0) != 0)
+
+    valid doc = fields doc && path (Doc::text (doc, "path")) && Shapes::digest (Doc::text (doc, "sha256")) && Doc::number (doc, "bytes") >= 0 && Doc::number (doc, "bytes") <= Integrity::limit && Doc::number (doc, "observed") > 0
+
+    canonical item = item(sha256 = toLowerCase item.sha256)
+
+    decoded rows = match length rows <= Integrity::baselineLimit && Lists::all (rows, valid) && Lists::distinct (mapList (rows, \item => Doc::text (item, "path")))
+        false => Error(message = "Saved baselines contain invalid fields or duplicate paths; restore a known-good baselines.json backup before retrying")
+        true => Success(value = mapList (Codec::readBaselines (JsonArray rows), canonical))
+
+    (** Validate the complete bounded array before accepting any baseline. *)
+    export read text = match Shapes::storedArray (text, "Saved baselines")
+        Error reason => Error(message = reason)
+        Success rows => decoded rows

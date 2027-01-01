@@ -1,0 +1,42 @@
+// [SECURITY-APPS-VULNERABILITIES-IDENTITY]: shared real controls for artifact-reviewed publishers.
+namespace vigiltests
+
+import ui::Doc
+
+(** Approval, failed publisher verification and exact authenticated product-query assertions. *)
+module PublisherProof
+    pending (path, bundle, version, team) =
+        session = PublisherFixture::afterInventory (PublisherFixture::application (path, bundle, version))
+        expect (Snap::tickets session, "scan:1:check-publisher")
+        expect (Doc::text (Snap::request session, "executable"), "/usr/bin/codesign")
+        arguments = Doc::texts (Snap::request session, "arguments")
+        requirement = listGet arguments 4 ?: ""
+        forEachList ["=anchor apple generic", "certificate leaf[subject.OU] = \"${team}\"", "identifier \"${bundle}\"", "info[CFBundleIdentifier] = \"${bundle}\"", "info[CFBundleShortVersionString] = \"${version}\""] (\piece => expect (contains requirement piece, true))
+        expect (listGet arguments (satSub (length arguments) 1) ?: "", path)
+        expect (Walk::fact (session, path, "app.query"), "")
+        session
+
+    refused (session, path, source) =
+        failed = PublisherFixture::identity (session, 3)
+        expect (Walk::fact (failed, path, "app.publisher.source"), source)
+        expect (Walk::fact (failed, path, "app.publisher.result"), "unverified")
+        expect (Walk::fact (failed, path, "app.check"), "identity-unverified")
+        expect (Walk::fact (failed, path, "signing"), "valid")
+        expect (Walk::fact (failed, path, "app.query"), "")
+        expect (contains (Snap::tickets failed) "check-pace", false)
+
+    authenticated (session, path, source, cpe, query) =
+        accepted = PublisherFixture::identity (session, 0)
+        expect (Walk::fact (accepted, path, "app.publisher.source"), source)
+        expect (Walk::fact (accepted, path, "app.publisher.result"), "verified")
+        done = PublisherFixture::page (accepted, NvdRun::page [])
+        expect (Walk::fact (done, path, "app.query"), query)
+        expect (Walk::fact (done, path, "app.cpe"), cpe)
+        expect (Walk::fact (done, path, "app.check"), "clear")
+        expect (Snap::busy done, false)
+
+    (** Preserve both failed-authentication and successful exact-query controls for this reviewed artifact. *)
+    export reviewed (path, bundle, version, team, source, cpe, query) =
+        session = pending (path, bundle, version, team)
+        refused (session, path, source)
+        authenticated (session, path, source, cpe, query)

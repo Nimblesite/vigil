@@ -1,0 +1,56 @@
+// Implements [SECURITY-COVERAGE], [SECURITY-COLLECTORS-NETWORK] and
+// [SECURITY-COVERAGE-NEXT]: collection reads every area it can by itself,
+// reports partial only when something in scope was unreadable, and a finished
+// supplement opens its area with what it found. Driven through the real
+// start/dispatch path with fixture slices; nothing here touches a device.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Collect
+import vigil::Coverages
+import vigil::Flow
+import vigil::Stages
+
+(** Registers the collection and coverage cases; `main.ospml` calls it once. *)
+collectionSuite () =
+    // [SECURITY-COVERAGE]: partial means something in scope could not be read; a scope that is fully read is available.
+    test ("a collector that reads its whole scope reports available and any unread part makes it partial", \() =>
+        whole = Flow::scoped (vigil::Packages, "Standard Homebrew Cellar locations.", [], [], 10)
+        expect (Coverages::key whole.coverage, "available")
+        expect (whole.reason, "Standard Homebrew Cellar locations.")
+        unread = Flow::scoped (vigil::Apps, "Application folders.", ["/Applications/Locked: permission denied"], [], 10)
+        expect (Coverages::key unread.coverage, "partial")
+        expect (contains unread.reason "/Applications/Locked: permission denied", true))
+
+    // [SECURITY-COLLECTORS-NETWORK] [SECURITY-COVERAGE-NEXT]: a scan collects every area it can without asking the person to run anything.
+    test ("a scan observes open sockets and lists the home folder's hidden entries itself", \() =>
+        handle ui::Slices
+            fetch key => Socketed::held key
+        context = ui::Context(now = 20, offset = 0, platform = "macos", home = "/Users/test", arguments = [], hostDark = false)
+        store = vigil::Initial::store context
+        network = Stages::begin (context, store, vigil::Network, [])
+        expect (network.stepStore.scan.inflight, "scan:${store.scan.generation}:sockets")
+        expect ((Stages::begin (context, store, vigil::Files, [])).stepStore.scan.inflight, "scan:${store.scan.generation}:files")
+        done = Collect::stage (context, network.stepStore, store.scan.generation, "sockets", Success(value = jsonDecode (Socketed::ran ()) ?: JsonNull))
+        observed = match Socketed::section done.writes
+            Success section => "${Coverages::key section.coverage}:${length section.records}"
+            Error _ => "missing"
+        expect (observed, "available:2"))
+
+    // [SECURITY-COLLECTORS-NETWORK] [SECURITY-COVERAGE-HONESTY]: internal observations never enable a missing detector.
+    test ("internal socket collection retains every socket while production Network stays unavailable", \() =>
+        page = Supplied::onArea (Supplied::idle (), "network")
+        asked = Supplied::tapLabel (page, "Observe open sockets")
+        expect (Snap::tickets asked, "scan:3:observe")
+        done = Supplied::done (Snap::hold (asked, "work/run", Socketed::output ()), "observe", Socketed::ran ())
+        expect (Doc::text (Snap::slice (done, "route"), "tab"), TestLit::kInvestigation)
+        expect (Doc::text (Snap::slice (done, "focus"), "area"), "network")
+        expect (Doc::text (Snap::rendered (done, TestLit::kInvestigation), "title"), "Choose a check")
+        expect (Doc::text (Snap::rendered (done, TestLit::kObservationComponent), "title"), "Network")
+        expect (Doc::text (Drive::at (done.snapEnvelope, TestLit::kObservationComponent, [1, 0, 0]), "text"), "2 entries")
+        expect (Doc::text (Drive::at (done.snapEnvelope, TestLit::kObservationComponent, [1, 0, 2]), "label"), "Collected")
+        expect (Snap::summary (done, vigil::Network), "available:2")
+        expect (contains (Doc::write (Snap::rendered (done, TestLit::kObservationComponent))) "Recorded one-time open socket observations", true)
+        rows = Doc::items (Doc::field (Snap::rendered (done, TestLit::kObservationInventory), "rows"))
+        expect (length rows, 2)
+        expect (contains (Doc::text (Doc::field (listGet rows 0 ?: JsonNull, "child"), "kind")) "stack", true))

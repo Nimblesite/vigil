@@ -1,0 +1,64 @@
+// Implements [SECURITY-COLLECTORS-IDENTITY]: validate an app's signature
+// before trusting its entitlements. A failed validation is review context,
+// never a malware verdict.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import ui::Requests
+import ui::Runtime
+
+(** Inspects an app's identity: its signature is validated before its entitlements are trusted ([SECURITY-COLLECTORS-IDENTITY]). *)
+module Inspection
+    apps () = Codec::held (perform ui::Slices.fetch (Flow::section "apps"))
+
+    subject : Store -> Result<Evidence, string>
+    subject store = Lists::find (records (), \item => item.evidenceId == store.scan.inspecting)
+
+    (** Starts `codesign --verify --deep --strict` for the selected app. *)
+    export begin : Store -> ui::Step<Store>
+    begin store = match Lists::find (records (), \item => item.evidenceId == store.focus.picked)
+        Error _ => Runtime::step store
+        Success record => verify (store, record)
+
+    records () = match apps ()
+        Success section => section.records
+        Error _ => []
+
+    verify (store, record) =
+        scan = store.scan
+        Supplements::begin (store(scan = scan(inspecting = record.evidenceId)), "inspect-verify", "Verifying ${record.heading}…", Signing::verify record.path)
+
+    (** Continues an inspection once `codesign --verify` finishes. A signature that validated leads to reading its entitlements; one that did not is recorded as unverified review context, never a malware verdict. *)
+    export verified (context, store, result) = match subject store
+        Error problem => Supplements::failed (store, problem)
+        Success record => match Collect::ran (Signing::tool, result)
+            Error problem => inspected (context, store, Signing::unverified (record, problem, context.now, AppRecords::status result))
+            Success _ => Flow::ask (store, "inspect-entitlements", Signing::read record.path, [])
+
+    (** Records the inspected app's entitlements once `codesign` reports them, now that its signature validated. *)
+    export entitled (context, store, result) = match subject store
+        Error problem => Supplements::failed (store, problem)
+        Success record => match Collect::ran (Signing::tool, result)
+            Error problem => Supplements::failed (store, problem)
+            Success output => trusted (context, store, record, Doc::parse output)
+
+    trusted (context, store, record, value) = match Signing::entitlements value
+        Error problem => Supplements::failed (store, problem)
+        Success keys => inspected (context, store, Signing::verified (record, keys, value, context.now))
+
+    swap (section, record) = section(records = mapList (section.records, \item => Pick::either (item.evidenceId == record.evidenceId, record, item)))
+
+    // The inspected app replaces its inventory entry and is reviewed on its own.
+    inspected (context, store, record) =
+        assessed = Assess::assessed (Apps, record)
+        review = store.review
+        focus = store.focus
+        scan = store.scan
+        single = Flow::scoped (Apps, "Selected app", [], [assessed], context.now)
+        updated = store(review = review(findings = Findings::merge (review.findings, single, context.now)), focus = focus(picked = assessed.evidenceId), scan = scan(inspecting = ""))
+        writes = match apps ()
+            Success section => [Requests::write (Flow::section "apps", Codec::sectionText (swap (section, assessed)))]
+            Error _ => []
+        Scanning::persist (context, Flow::progress (updated, false, "Inspection completed"), writes)

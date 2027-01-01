@@ -1,0 +1,13 @@
+// [SECURITY-CHECK-PROVENANCE]: name the executed applicability source, never an alias provider.
+namespace vigiltests
+
+(** Shared source-description assertions for the actual policy and rendered component. *)
+module KevSourceText
+    (** The displayed source must match the correlation's executed applicability check. *)
+    export verify text =
+        expect (contains text "completed NIST NVD configuration checks", true)
+        expect (contains text "OSV via Homebrew for formulae", false)
+
+kevSourceWordingSuite () =
+    test ("KEV source description names the actual NVD applicability checks rather than OSV aliases", \() =>
+        KevSourceText::verify (vigil::Availability::scope vigil::Advisories))

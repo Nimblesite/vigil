@@ -1,0 +1,178 @@
+// [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]: real approval, signing and paged-source workflow.
+namespace vigiltests
+
+import ui::Doc
+import ui::Requests
+import vigil::Codec
+import vigil::Facts
+import vigil::Rules
+
+module NvdWorkflowLit
+    export kCve20260002 = "CVE-2026-0002"
+    export kFixtureSecondPage = "Fixture second-page timeout"
+    export kAppVulnerability = "app-vulnerability"
+    export kObservationDetail = "observation-detail"
+
+(** Synthetic installed subject and NVD documents; no device or network access. *)
+module NvdRun
+    record () = vigil::Evidence(evidenceId = TestLit::kFixtureFirefoxApp, heading = "Fixture Firefox", summary = "Synthetic identity", path = TestLit::kFixtureFirefoxApp, source = "Fixture", observed = 1700000000, facts = [Facts::fact ("bundle", "org.mozilla.firefox"), Facts::fact ("version", "1.2.3")], rule = vigil::Unassessed)
+
+    first : Unit -> Session
+    first () =
+        section = vigil::Section(area = vigil::Apps, coverage = vigil::Available, reason = "Synthetic app collection", records = [record ()], collected = 1700000000)
+        Snap::openWith (Drive::launch ("macos", 0, "[\"--page\",\"apps\"]"), [Requests::write ("section/apps", Codec::sectionText section)], ObservationComponent::render)
+
+    done : (Session, string, string, string) -> Session
+    done (session, stage, key, value) = ObservationComponent::post (Snap::hold (session, key, value), Drive::completed ("scan:${Snap::generation session}:${stage}", "{\"status\":0,\"stderr\":\"\"}"))
+
+    (** One source page with complete paging metadata. *)
+    export page entries = "{\"format\":\"NVD_CVE\",\"timestamp\":\"2023-11-14T22:13:26Z\",\"totalResults\":${length entries},\"startIndex\":0,\"resultsPerPage\":${length entries},\"vulnerabilities\":[${join entries ","}]}"
+
+    (** A target entry and optional AND prerequisite. *)
+    export cve (identifier, prerequisite) =
+        target = "{\"operator\":\"OR\",\"cpeMatch\":[{\"vulnerable\":true,\"criteria\":\"cpe:2.3:a:mozilla:firefox:*:*:*:*:*:*:*:*\"}]}"
+        extra = match prerequisite
+            "" => ""
+            _ => ",{\"operator\":\"OR\",\"cpeMatch\":[{\"vulnerable\":false,\"criteria\":\"${prerequisite}\"}]}"
+        "{\"cve\":{\"id\":\"${identifier}\",\"configurations\":[{\"operator\":\"AND\",\"nodes\":[${target}${extra}]}]}}"
+
+    http : (Session, string) -> Session
+    http (session, text) = ObservationComponent::post (Snap::hold (session, "work/nvd", text), Drive::completed ("scan:${Snap::generation session}:check-nvd", TestLit::kStatus200))
+
+    approved : Unit -> Session
+    approved () =
+        first = first ()
+        expect (contains (Doc::write (Snap::rendered (first, "sidebar"))) "Apps", true)
+        allowed = ObservationComponent::post (first, Drive::turned (TestLit::kObservationComponent, Snap::revision (first, TestLit::kObservationComponent), ObservationComponent::control (first, 1), true))
+        expect (Doc::flag (Snap::slice (allowed, "query"), "consent"), true)
+        asked = ObservationComponent::post (allowed, Drive::tap (TestLit::kObservationComponent, Snap::revision (allowed, TestLit::kObservationComponent), ObservationComponent::control (allowed, 2)))
+        expect (Snap::tickets asked, "scan:1:check-os")
+        expect (Doc::text (Snap::request asked, "executable"), "/usr/bin/sw_vers")
+        expect (Doc::flag (Snap::slice (asked, "query"), "consent"), false)
+        asked
+
+    paced session =
+        expect (Snap::tickets session, "scan:1:check-pace")
+        expect (Doc::text (Snap::request session, "executable"), "/bin/sleep")
+        next = done (session, "check-pace", "work/run", "")
+        expect (Snap::tickets next, "scan:1:check-nvd")
+        expect (Doc::text (Snap::request next, "method"), "GET")
+        expect (Doc::text (Snap::request next, "body"), "")
+        next
+
+    (** Reach the app's genuine outstanding NVD request after OS and signing checks. *)
+    export asked : Unit -> Session
+    asked () =
+        os = paced (done (approved (), "check-os", "work/run", "13.0.0"))
+        expect (Doc::text (Snap::request os, "url"), "https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:o:apple:macos&noRejected&resultsPerPage=200&startIndex=0")
+        expect (Walk::fact (os, "macos", "app.cpe"), "cpe:2.3:o:apple:macos:13.0.0")
+        verifying = http (os, page [])
+        expect (Snap::tickets verifying, "scan:1:check-verify")
+        expect (contains (Doc::write (Snap::request verifying)) TestLit::kFixtureFirefoxApp, true)
+        entitled = done (verifying, TestLit::kCheckVerify, "work/run", "")
+        expect (Snap::tickets entitled, "scan:1:check-entitlements")
+        publisher = done (entitled, "check-entitlements", "work/run", "{}")
+        expect (Snap::tickets publisher, "scan:1:check-publisher")
+        query = paced (AppRun::publisher publisher)
+        expect (Doc::text (Snap::request query, "url"), "https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:a:mozilla:firefox&noRejected&resultsPerPage=200&startIndex=0")
+        expect (Walk::fact (query, TestLit::kFixtureFirefoxApp, "app.cpe"), "cpe:2.3:a:mozilla:firefox:1.2.3")
+        query
+
+    (** Complete the exact pending source request and inspect the app's persisted result. *)
+    export checked : (Session, List<string>) -> Session
+    checked (session, entries) =
+        result = http (session, page entries)
+        expect (Snap::busy result, false)
+        expect (contains (Snap::tickets result) "save:latest", true)
+        result
+
+    (** Locate the observed app independently of the prepended OS record. *)
+    export observed : Session -> vigil::Evidence
+    observed session = Snap::record (session, vigil::Apps, 1)
+
+    (** Select the actual observation and open its real check disclosure. *)
+    export inspect : Session -> Session
+    inspect session =
+        record = observed session
+        rows = Snap::rendered (session, TestLit::kObservationInventory)
+        picked = ObservationComponent::post (session, Drive::chose (TestLit::kObservationInventory, Snap::revision (session, TestLit::kObservationInventory), Doc::number (rows, "event"), record.evidenceId))
+        CheckProof::open (picked, NvdWorkflowLit::kObservationDetail, ObservationComponent::post)
+
+    (** An unknown prerequisite is not an observed affected configuration. *)
+    export uncertain () = cve (NvdWorkflowLit::kCve20260002, "cpe:2.3:a:other:required_addon:1.0:*:*:*:*:*:*:*")
+
+    (** A genuine second-page request fails after the first source page was accepted. *)
+    export interrupted entry =
+        more = http (asked (), NvdPage::page (0, 1, 2, [entry]))
+        expect (Snap::tickets more, "scan:1:check-pace")
+        expect (Snap::busy more, true)
+        second = paced more
+        expect (contains (Doc::text (Snap::request second, "url")) "startIndex=1", true)
+        failed = ObservationComponent::post (second, Drive::failed ("scan:1:check-nvd", NvdWorkflowLit::kFixtureSecondPage))
+        expect (Snap::busy failed, false)
+        expect (contains (Snap::tickets failed) "save:latest", true)
+        failed
+
+nvdPositiveUnknownCase () =
+    test ("NVD workflow preserves confirmed matches beside unknown prerequisites and exposes incomplete evidence", \() =>
+        done = NvdRun::checked (NvdRun::asked (), [NvdRun::cve (TestLit::kCve20260001, ""), NvdRun::uncertain ()])
+        record = NvdRun::observed done
+        expect (Facts::get (record.facts, "app.check"), "affected")
+        expect (contains (Facts::get (record.facts, "app.cves")) TestLit::kCve20260001, true)
+        expect (contains (Facts::get (record.facts, "app.cves")) NvdWorkflowLit::kCve20260002, false)
+        expect (contains (Facts::get (record.facts, "app.problem")) NvdWorkflowLit::kCve20260002, true)
+        expect (contains (Snap::summary (done, vigil::Apps)) "partial:", true)
+        expect (Rules::key record.rule, NvdWorkflowLit::kAppVulnerability)
+        shown = Doc::write (Snap::rendered (NvdRun::inspect done, NvdWorkflowLit::kObservationDetail))
+        expect (contains shown TestLit::kCve20260001, true)
+        expect (contains shown NvdWorkflowLit::kCve20260002, true)
+        expect (contains shown "NIST NVD", true))
+nvdUnknownOnlyCase () =
+    test ("NVD workflow cannot conclude clear when every candidate has an unobserved prerequisite", \() =>
+        done = NvdRun::checked (NvdRun::asked (), [NvdRun::uncertain ()])
+        record = NvdRun::observed done
+        expect (Facts::get (record.facts, "app.check"), "failed")
+        expect (Facts::get (record.facts, "app.cves"), "")
+        expect (contains (Facts::get (record.facts, "app.problem")) NvdWorkflowLit::kCve20260002, true)
+        expect (contains (Snap::summary (done, vigil::Apps)) "partial:", true)
+        expect (Rules::key record.rule == NvdWorkflowLit::kAppVulnerability, false))
+
+nvdWorkflowSuite () =
+    nvdPositiveUnknownCase ()
+    nvdUnknownOnlyCase ()
+    nvdInterruptedCases ()
+    nvdCandidateReceiptSuite ()
+
+// [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]: advertised source totals are not execution receipts.
+nvdCandidateReceiptSuite () =
+    test ("interrupted NVD checks report only candidates actually evaluated in the drill-down", \() =>
+        done = NvdRun::interrupted (NvdRun::cve (TestLit::kCve20260001, ""))
+        record = NvdRun::observed done
+        expect (Facts::get (record.facts, "app.candidates"), "1")
+        expect (Facts::get (record.facts, "app.check"), "affected")
+        shown = Doc::write (Snap::rendered (NvdRun::inspect done, NvdWorkflowLit::kObservationDetail))
+        expect (contains shown "\"label\":\"NVD candidates evaluated\",\"value\":\"1\"", true)
+        expect (contains shown NvdWorkflowLit::kFixtureSecondPage, true)
+        complete = NvdRun::checked (NvdRun::asked (), [NvdRun::cve (TestLit::kCve20260001, ""), NvdRun::uncertain ()])
+        expect (Facts::get ((NvdRun::observed complete).facts, "app.candidates"), "2"))
+
+nvdInterruptedCases () =
+    test ("a later NVD page failure preserves the confirmed vulnerability and its warning", \() =>
+        done = NvdRun::interrupted (NvdRun::cve (TestLit::kCve20260001, ""))
+        record = NvdRun::observed done
+        expect (Facts::get (record.facts, "app.check"), "affected")
+        expect (contains (Facts::get (record.facts, "app.cves")) TestLit::kCve20260001, true)
+        expect (contains (Facts::get (record.facts, "app.problem")) NvdWorkflowLit::kFixtureSecondPage, true)
+        expect (Rules::key record.rule, NvdWorkflowLit::kAppVulnerability)
+        expect (contains (Snap::summary (done, vigil::Apps)) "partial:", true)
+        expect (length (filterList (Snap::findings done, \finding => Doc::text (finding, "rule") == NvdWorkflowLit::kAppVulnerability)), 1)
+        shown = Doc::write (Snap::rendered (NvdRun::inspect done, NvdWorkflowLit::kObservationDetail))
+        expect (contains shown TestLit::kCve20260001, true)
+        expect (contains shown NvdWorkflowLit::kFixtureSecondPage, true))
+    test ("a later NVD page failure with no confirmed match remains failed and creates no vulnerability", \() =>
+        done = NvdRun::interrupted (NvdRun::uncertain ())
+        record = NvdRun::observed done
+        expect (Facts::get (record.facts, "app.check"), "failed")
+        expect (Facts::get (record.facts, "app.cves"), "")
+        expect (Rules::key record.rule == NvdWorkflowLit::kAppVulnerability, false)
+        expect (contains (Snap::summary (done, vigil::Apps)) "partial:", true))

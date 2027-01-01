@@ -1,0 +1,89 @@
+// [SECURITY-PACKAGES-SOURCES-GITHUB]: keep source leads separate from installed-build findings.
+// Nominal caller boundaries avoid Osprey #329.
+namespace vigil
+
+import ui::Doc
+import ui::Pick
+
+(** Minimized source receipts within generated Evidence/Fact models; raw pages are not persisted. *)
+module GithubData
+    (** Only a reviewed core-formula/ecosystem profile selects this source. *)
+    export candidate : Evidence -> bool
+    candidate record = record.heading == "yarn" && Facts::get (record.facts, "tap") == "homebrew/core"
+
+    (** Source facts have a single namespace. *)
+    export value : (Evidence, string) -> string
+    value (record, name) = Facts::get (record.facts, "github.${name}")
+
+    (** Update source metadata without changing another provider's finding. *)
+    export with (record, fields) = record(facts = foldList (fields, record.facts, \(held, field) => Facts::set (held, "github.${field.factKey}", field.factValue)))
+
+    (** Immutable source-state fields use the existing generated Fact model. *)
+    export field (name, text) = Facts::fact (name, text)
+
+    (** Bounded receipt observation age is independent of HTTP completion time. *)
+    export current (record, now) =
+        observed = parseInt (Facts::get (record.facts, "version.observedAt")) ?: 0
+        value (record, "identity") == record.evidenceId && value (record, "version") == Facts::get (record.facts, "version") && value (record, "observed") == toString observed && ObservationAge::current (record, now)
+
+    previous (record, name) = Pick::either (value (record, name) != "", value (record, name), value (record, "previous.${name}"))
+
+    (** A newly approved run cannot inherit current applicability from old metadata. *)
+    export fresh record = match candidate record || value (record, "feed") != ""
+        false => record
+        true => with (record, [field ("previous.advisories", previous (record, "advisories")), field ("previous.cves", previous (record, "cves")), field ("advisories", ""), field ("cves", ""), field ("revisions", ""), field ("withdrawn", ""), field ("problem", ""), field ("query", ""), field ("attempted", ""), field ("retrieved", ""), field ("complete", "false"), field ("unresolved", "0"), field ("visited", "[]"), field ("seen", "[]"), field ("pages", "0"), field ("result", "pending"), field ("feed", GithubHTTP::feed), field ("identity", record.evidenceId), field ("version", Facts::get (record.facts, "version")), field ("observed", Facts::get (record.facts, "version.observedAt")), field ("base", record.summary)])
+
+    (** Paging state belongs only to the primary record, avoiding repeated feed storage per keg. *)
+    export strings (record, name) = mapList (Doc::items (Doc::parse (value (record, name))), \item => jsonText item ?: "")
+
+    (** The next request is committed before its completion can be admitted. *)
+    export requested (record, address, now) = with (record, [field ("query", address), field ("attempted", toString now), field ("visited", Doc::write (JsonArray (mapList (listAppend (strings (record, "visited")) address, \text => JsonString text))))])
+
+    (** Successful-page identities are recorded once for the shared source cursor. *)
+    export seen (record, items) = with (record, [field ("seen", Doc::write (JsonArray (mapList (listConcat (strings (record, "seen")) (mapList (items, \item => Doc::text (item, "ghsa_id"))), \text => JsonString text))))])
+
+    joined (record, name, found) = join (CveProgramData::distinct (listConcat (filterList (split (value (record, name)) ", " ?: [], \text => text != "")) found)) ", "
+
+    kWithdrawn = "withdrawn_at"
+    kUnmapped = "unmapped-build"
+
+    rangeLead (record, item) = Doc::text (item, kWithdrawn) == "" && GithubPage::matches (record, item) == CpeTrue
+
+    describe (record, result) =
+        updated = with (record, [field ("result", result)])
+        updated(summary = "${value (record, "base")} GitHub reviewed Yarn source: ${result}. Upstream version matches require verification of downstream patches and build conditions.")
+
+    observed (record, items, now) =
+        leads = filterList (items, \item => rangeLead (record, item))
+        unknowns = length (filterList (items, \item => Doc::text (item, kWithdrawn) == "" && GithubPage::matches (record, item) == CpeUnknown))
+        updated = with (record, [field ("advisories", joined (record, "advisories", mapList (leads, \item => Doc::text (item, "ghsa_id")))), field ("cves", joined (record, "cves", filterList (mapList (leads, \item => Doc::text (item, "cve_id")), VendorCurl::cve))), field ("withdrawn", joined (record, "withdrawn", mapList (filterList (items, \item => Doc::text (item, kWithdrawn) != ""), \item => Doc::text (item, "ghsa_id")))), field ("unresolved", toString (satAdd (parseInt (value (record, "unresolved")) ?: 0) unknowns)), field ("revisions", joined (record, "revisions", mapList (items, \item => "${Doc::text (item, "ghsa_id")} ${Doc::text (item, "updated_at")}")))])
+        describe (with (updated, [field ("retrieved", toString now), field ("pages", toString (satAdd (parseInt (value (record, "pages")) ?: 0) 1))]), Pick::either (value (updated, "advisories") != "", "upstream-version-match", Pick::either (value (updated, "unresolved") != "0", kUnmapped, "pending")))
+
+    expired record = describe (with (record, [field ("previous.advisories", previous (record, "advisories")), field ("previous.cves", previous (record, "cves")), field ("advisories", ""), field ("cves", ""), field ("complete", "false"), field ("problem", "Receipt identity or observation time changed/expired; refresh receipts and approve the check again.")]), kUnmapped)
+
+    applied (record, items, now) = match candidate record
+        false => record
+        true => match current (record, now)
+            false => expired record
+            true => observed (record, items, now)
+
+    (** A validated page adds positive leads without clearing any other provider's warning. *)
+    export page (section, items, now) = section(coverage = Partial, records = mapList (section.records, \record => applied (record, items, now)))
+
+    finished (record, now) = match candidate record
+        false => record
+        true => match current (record, now)
+            false => expired record
+            true => describe (with (record, [field ("complete", "true")]), Pick::either (value (record, "advisories") != "", "upstream-version-match", Pick::either (value (record, "unresolved") != "0", kUnmapped, "no-upstream-version-match")))
+
+    (** Source completion requires every requested page; it never completes all-source assessment. *)
+    export complete (section, now) = section(coverage = Partial, records = mapList (section.records, \record => finished (record, now)))
+
+    failedRecord (record, problem, now) = match candidate record
+        false => record
+        true => match current (record, now)
+            false => expired record
+            true => describe (with (record, [field ("problem", problem), field ("complete", "false")]), "failed")
+
+    (** Late failures retain current discoveries and previous observations. *)
+    export failed (section, problem, now) = section(coverage = Partial, records = mapList (section.records, \record => failedRecord (record, problem, now)), reason = "${section.reason} GitHub source checking incomplete: ${problem}")

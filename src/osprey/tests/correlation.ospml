@@ -1,0 +1,64 @@
+// [SECURITY-COLLECTORS-COMPLETIONS]: request order, consumption and cancellation.
+namespace vigiltests
+
+import ui::Doc
+
+(** Assertions for ignored completions across full application workflows. *)
+module Correlation
+    (** Native directory receipts explicitly account for every captured request path. *)
+    export absentRoots (requested, session) =
+        paths = Doc::texts (Snap::request requested, "paths")
+        expect (join paths ",", "/Applications,/System/Applications,/Users/test/Applications")
+        Snap::listed (session, "apps-roots", mapList (paths, Mac::missing))
+
+    (** An ignored completion preserves application state and emits no I/O. *)
+    export unchanged (before, after) =
+        expect (Doc::write (Snap::store after), Doc::write (Snap::store before))
+        expect (Snap::tickets after, "")
+        expect (length (Doc::items (Doc::field (after.snapEnvelope, "slices"))), 0)
+
+correlationOrder () =
+    test ("only the outstanding stage advances and its duplicate cannot advance again", \() =>
+        first = Snap::launched ()
+        expect (Snap::tickets first, TestLit::kScan1AppsRoots)
+        wrong = Snap::done (first, "gatekeeper", "{\"status\":0,\"stderr\":\"\"}")
+        Correlation::unchanged (first, wrong)
+        next = Correlation::absentRoots (first, wrong)
+        expect (Snap::tickets next, "scan:1:apps-plists")
+        expect (Doc::text (Snap::slice (next, "scan"), "inflight"), "scan:1:apps-plists")
+        duplicate = Snap::done (next, "apps-roots", "{}")
+        Correlation::unchanged (next, duplicate)
+        advanced = Snap::read (duplicate, "apps-plists", "work/plists", [])
+        expect (Snap::tickets advanced, "scan:1:ps")
+        expect (Snap::summary (advanced, vigil::Apps), "available:0"))
+
+correlationCancellation () =
+    test ("stopped and superseded completions cannot replace the outstanding request", \() =>
+        first = Snap::launched ()
+        stopped = Snap::toolbar (first, 1)
+        expect (Snap::tickets stopped, "cancel")
+        expect (Doc::text (Snap::slice (stopped, "scan"), "inflight"), "")
+        late = Snap::step (stopped, Drive::completed (TestLit::kScan1AppsRoots, "{}"))
+        Correlation::unchanged (stopped, late)
+        restarted = Snap::toolbar (late, 0)
+        expect (Snap::tickets restarted, "scan:3:apps-roots")
+        stale = Snap::step (restarted, Drive::completed (TestLit::kScan1AppsRoots, "{}"))
+        Correlation::unchanged (restarted, stale)
+        next = Correlation::absentRoots (restarted, stale)
+        expect (Snap::tickets next, "scan:3:apps-plists"))
+
+correlationHistory () =
+    test ("a completed snapshot registers history listing and consumes it only once", \() =>
+        finished = Mac::snapshot (Snap::launched (), "/usr/local/bin/good")
+        expect (Snap::tickets finished, "save:latest,save:findings,save:history,scan:1:history")
+        expect (Doc::text (Snap::slice (finished, "scan"), "inflight"), "scan:1:history")
+        listed = Snap::done (finished, "history", "{\"names\":[\"1700000006-1.json\"]}")
+        expect (Doc::text (Snap::slice (listed, "scan"), "inflight"), "")
+        expect (length (Doc::items (Doc::field (Snap::slice (listed, "archive"), "snapshots"))), 1)
+        duplicate = Snap::done (listed, "history", "{\"names\":[]}")
+        Correlation::unchanged (listed, duplicate))
+
+correlationSuite () =
+    correlationOrder ()
+    correlationCancellation ()
+    correlationHistory ()

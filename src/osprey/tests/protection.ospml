@@ -1,0 +1,77 @@
+// [SECURITY-PROTECTION-UNKNOWN]: unknown command output cannot resolve a warning.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Assess
+import vigil::Facts
+import vigil::Findings
+import vigil::Parse
+import vigil::Rules
+
+module ProtectionLit
+    export kAuthRootEnabled = "Authenticated Root status: enabled."
+    export kSipEnabled = "System Integrity Protection status: enabled."
+    export kSystemIntegrityProtection = "System Integrity Protection"
+    export kAssessmentsEnabled = "assessments enabled"
+    export kProtectionDisabled = "protection-disabled"
+
+(** Assertions for known and unknown macOS protection observations. *)
+module ProtectionChecks
+    (** The actual scan immediately before its protection commands. *)
+    export asked session = Mac::files (Mac::startup (Mac::processes (Mac::apps session), "/usr/local/bin/agent"))
+
+    (** Finish the protection stage and remaining collection without inventing evidence. *)
+    export finish session = Mac::network (Mac::packages (Snap::ran (Snap::ran (session, "ssv", 0, ProtectionLit::kAuthRootEnabled, ""), "gatekeeper", 0, ProtectionLit::kAssessmentsEnabled, "")))
+
+    (** The retained disabled-protection finding, independently of list position. *)
+    export warning session = listGet (filterList (Snap::findings session, \finding => Doc::text (finding, "rule") == ProtectionLit::kProtectionDisabled)) 0 ?: JsonNull
+
+    (** Check the parsed disabled state, assessment rule and finding-resolution decision. *)
+    export known (name, output, disabled, rule, resolves) =
+        item = Assess::assessed (vigil::Protection, Parse::protection (name, "status tool", output, 20))
+        expect (Facts::get (item.facts, "disabled"), disabled)
+        expect (Rules::key item.rule, rule)
+        expect (Findings::resolves (vigil::ProtectionDisabled, item), resolves)
+
+protectionUnknownSuite () =
+    test ("unknown protection output stays unassessed and cannot resolve protection reported off", \() =>
+        item = Assess::assessed (vigil::Protection, Parse::protection (ProtectionLit::kSystemIntegrityProtection, "/usr/bin/csrutil", "System Integrity Protection status: unknown (Custom Configuration).", 20))
+        expect (Facts::get (item.facts, "disabled"), "")
+        expect (Rules::key item.rule, "unassessed")
+        expect (Findings::resolves (vigil::ProtectionDisabled, item), false))
+
+    test ("only recognized enabled protection statuses resolve a disabled finding", \() =>
+        ProtectionChecks::known (ProtectionLit::kSystemIntegrityProtection, ProtectionLit::kSipEnabled, "false", "information", true)
+        ProtectionChecks::known ("Signed system volume", ProtectionLit::kAuthRootEnabled, "false", "information", true)
+        ProtectionChecks::known ("Gatekeeper", ProtectionLit::kAssessmentsEnabled, "false", "information", true)
+        ProtectionChecks::known (ProtectionLit::kSystemIntegrityProtection, "System Integrity Protection status: disabled.", "true", ProtectionLit::kProtectionDisabled, false)
+        ProtectionChecks::known ("Signed system volume", "Authenticated Root status: disabled.", "true", ProtectionLit::kProtectionDisabled, false)
+        ProtectionChecks::known ("Gatekeeper", "assessments disabled", "true", ProtectionLit::kProtectionDisabled, false))
+
+    test ("empty contradictory and wrong-tool protection outputs remain unknown", \() =>
+        ProtectionChecks::known ("Gatekeeper", "", "", "unassessed", false)
+        ProtectionChecks::known ("Gatekeeper", "assessments enabled\nassessments disabled", "", "unassessed", false)
+        ProtectionChecks::known ("Gatekeeper", ProtectionLit::kSipEnabled, "", "unassessed", false)
+        ProtectionChecks::known (ProtectionLit::kSystemIntegrityProtection, "System Integrity Protection status: disabled (Custom Configuration).", "", "unassessed", false))
+
+    test ("unrecognized protection output makes the completed collection partial with a recovery reason", \() =>
+        asked = Mac::files (Mac::startup (Mac::processes (Mac::apps (Snap::launched ())), "/Users/test/.hidden/agent"))
+        sip = Snap::ran (asked, "sip", 0, "System Integrity Protection status: unknown (Custom Configuration).", "")
+        sealed = Snap::ran (sip, "ssv", 0, ProtectionLit::kAuthRootEnabled, "")
+        completed = Snap::ran (sealed, "gatekeeper", 0, ProtectionLit::kAssessmentsEnabled, "")
+        expect (Snap::summary (completed, vigil::Protection), "partial:3")
+        expect (contains (Snap::reason (completed, vigil::Protection)) "unrecognized status", true)
+        expect (contains (Snap::reason (completed, vigil::Protection)) "Earlier warnings remain unresolved", true)
+        expect (contains (Snap::record (completed, vigil::Protection, 0)).summary "Protection state unknown", true))
+
+    test ("malformed command receipt cannot clear a disabled protection finding through a full rescan", \() =>
+        first = ProtectionChecks::finish (Snap::ran (ProtectionChecks::asked (Snap::launched ()), "sip", 0, "System Integrity Protection status: disabled.", ""))
+        expect (Doc::text (ProtectionChecks::warning first, "status"), "new")
+        asked = ProtectionChecks::asked (Snap::toolbar (first, 0))
+        reported = Snap::hold (asked, "work/run", ProtectionLit::kSipEnabled)
+        invalid = Snap::done (reported, "sip", "{\"stderr\":\"\"}")
+        done = ProtectionChecks::finish invalid
+        expect (Snap::summary (done, vigil::Protection), "partial:2")
+        expect (contains (Snap::reason (done, vigil::Protection)) "Malformed command receipt", true)
+        expect (Doc::text (ProtectionChecks::warning done, "status"), "new")
+        expect (Doc::text (ProtectionChecks::warning done, "id"), Doc::text (ProtectionChecks::warning first, "id")))

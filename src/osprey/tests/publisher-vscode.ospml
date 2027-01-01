@@ -1,0 +1,6 @@
+// [SECURITY-APPS-VULNERABILITIES-IDENTITY]: Microsoft's official release and Apple chain were independently verified.
+namespace vigiltests
+
+publisherVSCodeSuite () =
+    test ("reviewed VS Code publisher binds Microsoft authority and signed version before its NVD query", \() =>
+        PublisherProof::reviewed ("/fixture/Visual Studio Code.app", "com.microsoft.VSCode", "1.144.0", "UBF8T346G9", "https://code.visualstudio.com/docs/setup/mac", "cpe:2.3:a:microsoft:visual_studio_code:1.144.0", "https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:a:microsoft:visual_studio_code&noRejected&resultsPerPage=200&startIndex=0"))

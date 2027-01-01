@@ -1,0 +1,43 @@
+// [SECURITY-PACKAGES-SOURCES-GITHUB]: unsupported npm syntax stays unknown.
+namespace vigil
+
+import ui::Lists
+import ui::Pick
+
+(** Conservative canonical numeric npm ranges; downstream applicability is separate. *)
+module GithubRanges
+    canonical version = byteLength version <= 40 && length (split version "." ?: []) == 3 && Nvd::comparable version
+
+    compare (value, operator) = match operator
+        "<" => value < 0
+        "<=" => value <= 0
+        ">" => value > 0
+        ">=" => value >= 0
+        _ => value == 0
+
+    clause (version, text) =
+        part = trim text
+        operator = Lists::find (["<=", ">=", "<", ">", "="], \prefix => startsWith part prefix) ?: "="
+        operand = trim (Pick::either (startsWith part operator, drop part (byteLength operator), part))
+        match canonical operand
+            false => CpeUnknown
+            true => match Nvd::compare (version, operand)
+                Error _ => CpeUnknown
+                Success order => CpeTruths::known (compare (order, operator))
+
+    combined (values, conjunction) = match Lists::any (values, \value => value == CpeUnknown)
+        true => CpeUnknown
+        false => Pick::either (conjunction, CpeTruths::all values, CpeTruths::any values)
+
+    conjunction (version, text) =
+        clauses = split text "," ?: []
+        match length clauses > 0 && length clauses <= 8
+            false => CpeUnknown
+            true => combined (mapList (clauses, \part => clause (version, part)), true)
+
+    (** Every clause must be supported before an expression supplies either verdict. *)
+    export matches (version, expression) =
+        alternatives = split expression "||" ?: []
+        match canonical version && (listGet (split version "." ?: []) 0 ?: "") == "1" && byteLength expression <= 1024 && length alternatives > 0 && length alternatives <= 8
+            false => CpeUnknown
+            true => combined (mapList (alternatives, \part => conjunction (version, part)), false)

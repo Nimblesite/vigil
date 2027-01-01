@@ -1,0 +1,35 @@
+// [SECURITY-ADVISORIES-KEV-FRESHNESS]: request outcomes cannot renew a package receipt.
+namespace vigiltests
+
+import vigil::Facts
+import vigil::Time
+
+(** Exercise original receipt age independently from subsequent package request outcomes. *)
+module KevPackageAge
+    failure (session, now) = CveLegacy::publishedAt (ObservationComponent::post (session, Drive::failedAt ("scan:${Snap::generation session}:package-nvd-pace", "Synthetic late package cancellation", now)), now)
+
+    (** A recent failure retains the original version time and cannot renew applicability. *)
+    export retained () =
+        asked = PackageNvdProof::queried (PackageNvdRun::started ())
+        pending = PackageNvdProof::reply (asked, PackageNvdProof::page (2, [PackageNvdProof::entry (KevAge::identifier, "")]))
+        expect (Snap::tickets pending, "scan:1:package-nvd-pace")
+        observed = 1700000000
+        recent = KevAge::catalog (failure (pending, KevAge::base), satSub (satAdd observed (Time::days 1)) 1)
+        entry = KevRun::entry (recent, KevAge::identifier)
+        expect (Facts::get (entry.facts, "applicability"), "matched")
+        expect (Facts::get (entry.facts, "check.kev.installed"), "zlib 1.2.12 (Packages · NIST NVD)")
+        late = satAdd (satAdd observed (Time::days 1)) 1
+        failed = failure (pending, late)
+        record = Snap::record (failed, vigil::Packages, 0)
+        expect (Facts::get (record.facts, "version.observedAt"), toString observed)
+        expect (Facts::get (record.facts, "package.nvd.checkedAt"), toString late)
+        expect (Facts::get (record.facts, "package.nvd.result"), "affected")
+        KevAge::expired (KevAge::catalog (failed, satAdd late 1))
+
+kevPackageObservationAgeSuite () =
+    test ("a late package page failure cannot renew its original observed version for KEV matching", \() => KevPackageAge::retained ())
+
+kevFreshnessAcceptanceSuite () =
+    kevObservationAgeSuite ()
+    kevPackageObservationAgeSuite ()
+    kevEmptyAssessmentSuite ()

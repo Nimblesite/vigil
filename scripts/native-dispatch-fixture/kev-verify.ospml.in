@@ -1,0 +1,50 @@
+// [UI-EFFECTS-NATIVE-DISPATCH] [SECURITY-ADVISORIES-KEV-FRESHNESS]: assertions over actual native envelopes.
+namespace nativeproof
+
+import ui::Doc
+import ui::Lists
+import vigil::Codec
+import vigil::Facts
+
+(** Decode only the actual section the native library wrote. *)
+section envelope =
+    held = Lists::find (Doc::items (Doc::field (envelope, "slices")), \item => Doc::text (item, "key") == "section/advisories") ?: JsonNull
+    Codec::held (Doc::text (held, "text"))
+
+(** Inspect retained findings from the actual exported state, including original positive evidence. *)
+retained (envelope, matched) =
+    stored = Doc::field (Doc::parse (Doc::text (envelope, "state")), "store")
+    expect (Doc::flag (Doc::field (stored, "activity"), "busy"), false)
+    findings = Doc::items (Doc::field (Doc::field (stored, "review"), "findings"))
+    expect (length findings, 1)
+    finding = listGet findings 0 ?: JsonNull
+    expect (Doc::text (finding, "status"), "new")
+    expect (Doc::text (finding, "rule"), "known-exploited")
+    subject = Codec::readEvidence (Doc::field (finding, "evidence"))
+    expect (Facts::get (subject.facts, "check.kev.installed"), "macOS 13.0.0 (Apps · NIST NVD)")
+    expect (Facts::get (subject.facts, "catalogVersion"), ui::Pick::either (matched, "fixture-new", "fixture-old"))
+    expect (Doc::number (finding, "lastSeen") > 1700000006, matched)
+
+(** Recent positive evidence matches; expired or absent receipts stay unassessed and cannot clear. *)
+verify item =
+    envelope = Doc::field (item, "envelope")
+    expect (join (Doc::texts (envelope, "diagnostics")) ";", "")
+    matched = Doc::text (item, "expected") == "matched"
+    match section envelope
+        Error problem => expect (problem, "Advisory section required")
+        Success observed =>
+            expect (length observed.records, 1)
+            record = listGet observed.records 0 ?: sentinel ()
+            expect (Facts::get (record.facts, "applicability"), ui::Pick::either (matched, "matched", "not assessed"))
+            expect (vigil::Rules::key record.rule, ui::Pick::either (matched, "known-exploited", "unassessed"))
+            expect (Facts::get (record.facts, "check.kev.installed"), ui::Pick::either (matched, "macOS 13.0.0 (Apps · NIST NVD)", ""))
+            expect (vigil::Findings::resolves (vigil::KnownExploited, record), false)
+            retained (envelope, matched)
+
+(** An assertion sentinel, never observed evidence. *)
+sentinel () = vigil::Evidence(evidenceId = "missing", heading = "missing", summary = "", path = "", source = "", observed = 0, facts = [], rule = vigil::Unassessed)
+
+actual = Doc::parse (input ())
+test ("native catalog correlation honors receipt age and empty inventories while preserving original warning evidence", \() =>
+    expect (length (Doc::items actual), 4)
+    forEachList (Doc::items actual) verify)

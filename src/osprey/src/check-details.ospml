@@ -1,0 +1,151 @@
+// [SECURITY-CHECK-PROVENANCE]: collection is not a security pass.
+namespace vigil
+
+import ui::Pick
+import ui::Ui
+import ui::Lists
+
+(** Recorded check evidence; missing receipts never become successful checks. *)
+module CheckDetails
+    (** Record keys include their evidence area; imported identifiers need not be globally unique. *)
+    export key : (Area, Evidence) -> string
+    key (area, record) = "${Areas::key area}|${record.evidenceId}"
+
+    entries section = mapList (section.records, \record => Flag(flagArea = section.area, flagged = record))
+
+    (** Resolve exactly one area-qualified record without treating imported data as current. *)
+    export selected (sections, chosen) = Lists::find (Lists::flatten (mapList (sections, entries)), \flag => key (flag.flagArea, flag.flagged) == chosen)
+
+    kNotRecorded = "Not recorded"
+    kCheckResult = "Check result"
+    kVulnDb = "Vulnerability database"
+    kCveError = "cve.program.error"
+    kCveRecords = "cve.program.records"
+    kCvePrevious = "cve.program.previous"
+
+    (** The recorded fact value, or `Not recorded` when absent. *)
+    export factValue (record, key) = Pick::either (Facts::get (record.facts, key) == "", kNotRecorded, Facts::get (record.facts, key))
+
+    (** Format `(label, factKey)` entries as UI pairs using `Not recorded` when absent. *)
+    export factPairs<A> : (Evidence, List<Fact>) -> List<ui::Node<A>>
+    factPairs (record, items) = mapList (items, \item => Ui::pair (item.factKey, factValue (record, item.factValue)))
+
+    value (record, key) = factValue (record, key)
+
+    stamp (record, key) = match parseInt (Facts::get (record.facts, key))
+        Success seconds => Pick::either (seconds > 0, Shared::local seconds, kNotRecorded)
+        Error _ => kNotRecorded
+
+    signatureResult record = match Facts::get (record.facts, "check.signature.result")
+        "valid" => Pick::either (Facts::get (record.facts, "signing") == "valid" && Facts::get (record.facts, "check.signature.exit") == "0" && (parseInt (Facts::get (record.facts, "check.signature.completed")) ?: 0) > 0, "Signature validated", "Check incomplete; execution receipt is inconsistent")
+        "failed" => "Signature verification did not succeed"
+        _ => "Not checked; no execution receipt recorded"
+
+    signatureDetails record = [
+        Ui::pair ("Check", "Code signature and sandbox inspection"), Ui::pair (kCheckResult, signatureResult record),
+        Ui::pair ("Command", value (record, "check.signature.command")), Ui::pair ("Exit status", value (record, "check.signature.exit")),
+        Ui::pair ("Check completed", stamp (record, "check.signature.completed")),
+        Ui::caption "This validates the app’s local signature. Check apps runs it for every app; Verify signature & sandbox repeats it for the selected app.",
+    ]
+
+    startupResult record = match Facts::get (record.facts, "hidden")
+        "true" => "Hidden startup path detected"
+        "false" => "No hidden path in this definition"
+        _ => "Check evidence not recorded"
+
+    startup record = [Ui::pair ("Check", "Hidden-path startup rule"), Ui::pair (kCheckResult, startupResult record), Ui::pair (kVulnDb, "No vulnerability database used"), Ui::caption "This rule checks the recorded launch definition for a hidden path; a definition does not prove execution."]
+
+    protectionResult record = match Facts::get (record.facts, "disabled")
+        "true" => "Setting reported disabled"
+        "false" => "Setting reported enabled"
+        _ => "Unknown; check incomplete"
+
+    protection record = [Ui::pair ("Check", record.heading), Ui::pair (kCheckResult, protectionResult record), Ui::pair ("Reported output", record.summary), Ui::pair (kVulnDb, "No vulnerability database used"), Ui::caption "A setting observation does not establish device safety. Unknown output cannot clear an earlier warning."]
+
+    packageResult record = match Facts::get (record.facts, "package.check")
+        "affected" => "Vulnerability reported"
+        "unchecked" => "Not checked completely"
+        _ => "Check receipt not recorded"
+
+    vendorResult record = match Facts::get (record.facts, "vendor.check")
+        "upstream-version-match" => "Upstream version matched; downstream patches and build conditions require verification"
+        "no-upstream-version-match" => "No upstream version match in this retrieved feed; build applicability remains unresolved"
+        "unmapped-build" => "Installed build does not map to an exact listed upstream version"
+        "failed" => "Vendor request or feed validation failed; earlier observations remain unresolved"
+        _ => "No completed vendor receipt recorded"
+
+    vendor record = Pick::either (Facts::get (record.facts, "vendor.feed") == "", [], Lists::flatten [
+        [Ui::pair ("Vendor check", "curl vendor advisory feed"), Ui::pair ("Vendor result", vendorResult record), Ui::pair ("Vendor endpoint", value (record, "vendor.feed")), Ui::pair ("Vendor feed retrieved", stamp (record, "vendor.retrieved"))],
+        factPairs (record, [
+            Facts::fact ("Recorded vendor matches", "vendor.cves"), Facts::fact ("Vendor advisory revisions", "vendor.revisions"),
+            Facts::fact ("Vendor advisory references", "vendor.references"), Facts::fact ("Previous vendor matches", "vendor.previous.cves"),
+            Facts::fact ("Previous vendor revisions", "vendor.previous.revisions"), Facts::fact ("Vendor failure", "vendor.problem"),
+        ]),
+    ])
+
+    packageNvdFailure record = Shared::when (PackageNvdData::value (record, "problem") != "", Ui::column [
+        Ui::pair ("NVD check failure", value (record, "package.nvd.problem")),
+        Ui::caption "Retry Check packages after addressing this error and approving the source requests again. For HTTP 429, wait for the source rate limit to reset; for invalid JSON, check the source service status before retrying.",
+    ])
+
+    packageNvd record = Shared::when (PackageNvdData::value (record, "query") != "" || PackageNvdData::value (record, "problem") != "", Ui::column (Lists::flatten [
+        factPairs (record, [
+            Facts::fact ("Independent vulnerability database", "package.nvd.database"),
+            Facts::fact ("NVD applicability result", "package.nvd.result"), Facts::fact ("NVD request", "package.nvd.query"),
+            Facts::fact ("NVD product identity", "package.nvd.cpe"), Facts::fact ("Observed macOS identity", "package.nvd.os"),
+            Facts::fact ("NVD matches", "package.nvd.cves"), Facts::fact ("Unresolved configurations", "package.nvd.unresolved"),
+        ]),
+        [
+            Ui::pair ("NVD check completed", stamp (record, "package.nvd.checkedAt")),
+            Ui::pair ("NVD source timestamp", value (record, "package.nvd.timestamp")),
+            Ui::caption "This is one source's evaluation of the reported identity and environment. Other source gaps remain incomplete; no match does not establish safety.",
+        ],
+        packageNvdFailure record,
+    ]))
+
+    cveProgramFailure record = Shared::when (Facts::get (record.facts, kCveError) != "", Ui::column [Ui::pair ("CVE Program failure", value (record, kCveError)), Ui::caption "Retry Check packages after addressing the named source error and approving its requests again. For HTTP 429, wait for the source rate limit to reset."])
+
+    cveProgram record = Shared::when ((Facts::get (record.facts, kCveRecords) != "" && Facts::get (record.facts, kCveRecords) != "[]") || (Facts::get (record.facts, kCvePrevious) != "" && Facts::get (record.facts, kCvePrevious) != "[]") || Facts::get (record.facts, kCveError) != "", Ui::column (listConcat [
+        Ui::pair ("CVE Program record cross-check", value (record, kCveRecords)),
+        Ui::pair ("Previous valid CVE metadata (historical)", value (record, kCvePrevious)),
+        Ui::pair ("CVE record checks still pending", value (record, "cve.program.pending")),
+        Ui::caption "ID enrichment only; affected-build applicability is not evaluated. Publication or rejection state does not resolve another source's warning. Review the source identities, CNA revisions and retrieval outcomes.",
+    ] (cveProgramFailure record)))
+
+    package record = listConcat [
+        Ui::pair ("Check", "Formula vulnerability source checks"), Ui::pair (kCheckResult, packageResult record),
+        Ui::pair (kVulnDb, value (record, "check.package.database")),
+        Ui::pair ("Installed version", value (record, "version")), Ui::pair ("Check completed", stamp (record, "package.checkedAt")),
+        Ui::pair ("Reported advisories", value (record, "package.cves")), Ui::pair ("Advisory source", value (record, "package.source")),
+        Ui::caption "Review the report’s installed version, observation time and applicability evidence. Upstream version matches alone do not establish downstream build applicability. A historical warning requires relevant follow-up evidence before resolution.",
+    ] (Lists::flatten [vendor record, packageNvd record, GithubDetails::view record, cveProgram record])
+
+    advisoryResult record = match Facts::get (record.facts, "applicability")
+        "matched" => "Matched to an installed version"
+        "not matched" => "No completed check lists this CVE for an installed version"
+        _ => "Not assessed; some apps or formulae lack a completed check"
+
+    advisory record = [
+        Ui::pair ("Check", "CISA KEV correlation with completed version checks"), Ui::pair (kCheckResult, advisoryResult record),
+        Ui::pair ("Installed matches", value (record, "check.kev.installed")), Ui::pair ("Catalog version", value (record, "catalogVersion")),
+        Ui::pair ("CISA required action", value (record, "requiredAction")), Ui::pair (kVulnDb, "CISA Known Exploited Vulnerabilities catalog"),
+        Ui::caption "An entry warns only when a recorded NIST NVD configuration evaluation matched its CVE to the reported app or reviewed formula identity/version. Package matches additionally require a current PUBLISHED CVE Program identity receipt. OSV aliases alone do not establish platform applicability. No match does not establish safety.",
+    ]
+
+    specific (area, record) = match area
+        Apps => listConcat (signatureDetails record) (AppBadges::details (record, stamp (record, "app.checkedAt")))
+        Startup => startup record
+        Protection => protection record
+        Packages => package record
+        Advisories => advisory record
+        _ => [Ui::pair (kCheckResult, "Historical warning; reported check evidence remains unverified.")]
+
+    sourceVersion (area, record) = match area
+        Apps => value (record, "check.signature.sourceVersion")
+        Packages => value (record, "check.package.sourceVersion")
+        _ => value (record, "check.sourceVersion")
+
+    common (area, record) = [Ui::pair ("Subject", Pick::either (record.path == "", record.evidenceId, record.path)), Ui::pair ("Recorded source", record.source), Ui::pair ("Evidence observed", Workspace::observed record), Ui::pair ("Rule version", value (record, "rule.version")), Ui::pair ("Source version", sourceVersion (area, record))]
+
+    (** Selecting a record exposes the actual check and its missing provenance. *)
+    export view (area, record) = Ui::disclosure ("Checks performed", (Watch::query ()).checksOpen, Acts::turn CheckDetailsOpen, listConcat (specific (area, record)) (listAppend (common (area, record)) (Guidebook::help ("How checks are evidenced", "warnings"))))

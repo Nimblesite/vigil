@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  push:
+    branches: [main, osprey-native]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Phase 1: Build, analyze, verify toolchain/models/ABI/website, and cache build artifacts.
+  build-analyze:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install build tools
+        run: brew install xcodegen ruff
+
+      - name: Cache Osprey toolchain
+        uses: actions/cache@v4
+        with:
+          path: target/osprey
+          key: osprey-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/osprey-version', 'scripts/osprey-toolchain.sh') }}
+
+      - name: Install and verify pinned Osprey toolchain
+        run: make _toolchain
+
+      - name: Static analysis, toolchain digests, and model drift
+        run: |
+          make _check
+          ruff check scripts
+          make _analyzer-gate-check
+          make _native-coverage-gate-check
+          make _toolchain-check
+
+      - name: Bounded I/O, HTTP stream, callback coverage, and NVD accuracy checks
+        run: |
+          make _nvd-accuracy-check
+          make _callback-coverage-check
+          make _bounded-read-check
+          make _http-stream-check
+
+      - name: Build and verify website
+        run: |
+          npm --prefix website ci
+          make _website
+
+      - name: Build macOS and iOS apps and run ABI dispatch checks
+        run: |
+          make _build
+          make _native-dispatch-check
+          make _native-owned-dispatch-check
+          make _ios
+
+      - name: Upload cached Swift and Osprey build products
+        uses: actions/upload-artifact@v4
+        with:
+          name: vigil-build
+          path: .build
+          retention-days: 1
+
+  # Phase 2: Parallel test & coverage execution against cached build artifacts.
+  test-osprey-gc:
+    needs: build-analyze
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore Osprey toolchain
+        uses: actions/cache@v4
+        with:
+          path: target/osprey
+          key: osprey-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/osprey-version', 'scripts/osprey-toolchain.sh') }}
+      - run: |
+          mkdir -p .build
+          target/osprey/osprey test src/osprey/tests --coverage --coverage-json .build/coverage.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-osprey
+          path: .build/coverage.json
+          retention-days: 1
+
+  test-osprey-arc:
+    needs: build-analyze
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore Osprey toolchain
+        uses: actions/cache@v4
+        with:
+          path: target/osprey
+          key: osprey-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/osprey-version', 'scripts/osprey-toolchain.sh') }}
+      - run: target/osprey/osprey test src/osprey/tests --memory=arc
+
+  test-swift-macos:
+    needs: build-analyze
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vigil-build
+          path: .build
+      - name: Run macOS Swift tests with coverage
+        run: |
+          swift test --package-path src/swift --scratch-path .build --enable-code-coverage
+          cp "$(swift test --package-path src/swift --scratch-path .build --show-codecov-path)" .build/native-macos-coverage.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-swift-macos
+          path: .build/native-macos-coverage.json
+          retention-days: 1
+
+  test-swift-ios:
+    needs: build-analyze
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - uses: actions/download-artifact@v4
+        with:
+          name: vigil-build
+          path: .build
+      - name: Run iOS simulator tests with coverage
+        run: |
+          make _simulator-check
+          VIGIL_COVERAGE=1 scripts/ios-tests.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-swift-ios
+          path: .build/ios-tests-coverage/coverage.json
+          retention-days: 1
+
+  # Phase 3: Strict coverage verification on Linux runner (minimizes macOS spend).
+  coverage-check:
+    needs: [test-osprey-gc, test-osprey-arc, test-swift-macos, test-swift-ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-osprey
+          path: .build
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-swift-macos
+          path: .build
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-swift-ios
+          path: .build/ios-tests-coverage
+      - name: Enforce 100% application and native coverage gates
+        run: |
+          python3 scripts/coverage-check.py .build/coverage.json
+          python3 scripts/coverage-check.py --native .build/native-macos-coverage.json
+          python3 scripts/coverage-check.py --native .build/ios-tests-coverage/coverage.json

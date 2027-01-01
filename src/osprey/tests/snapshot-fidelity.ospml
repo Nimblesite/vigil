@@ -1,0 +1,17 @@
+// [UI-STORE] [UI-EVENTS]: an omitted patch preserves its rendered controls.
+namespace vigiltests
+
+import ui::Doc
+
+snapshotFidelitySuite () =
+    test ("cached region controls keep their actual event IDs when no new patch is emitted", \() =>
+        first = Snap::chose (Snap::launched (), "sidebar", 0, "startup")
+        stop = Snap::eventOf (first, TestLit::kInvestigation, "label", "Stop")
+        expect (stop >= 0, true)
+        cached = Snap::done (first, "unrequested-stage", "{}")
+        expect (Drive::keys cached.snapEnvelope, "")
+        expect (Doc::text (Snap::rendered (cached, TestLit::kInvestigation), "title"), "Startup")
+        expect (Snap::eventOf (cached, TestLit::kInvestigation, "label", "Stop"), stop)
+        stopped = Snap::tapped (cached, TestLit::kInvestigation, Snap::eventOf (cached, TestLit::kInvestigation, "label", "Stop"))
+        expect (Snap::tickets stopped, "cancel")
+        expect (Snap::busy stopped, false))

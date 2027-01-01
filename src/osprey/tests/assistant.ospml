@@ -1,0 +1,182 @@
+// Implements [AGENT-VERIFICATION], [AGENT-CLIENT] and [DELIVERY-TESTS]: the
+// optional assistant is driven through the real start/dispatch path. AI is off
+// by default and sends nothing until a catalog, a session token and explicit
+// approval exist; replies are unverified text, tool requests are refused, and
+// leaving or switching off discards the token and stops a request in flight.
+namespace vigiltests
+
+import ui::Doc
+import ui::Pick
+
+(** Fixtures and envelopes around the optional assistant: an imported catalog, a session token, an approved question and the vendor's replies. *)
+module Assisted
+    (** The deployed configuration's id and its tool contract hash, as an administrator's catalog states them. *)
+    export configId = "123e4567-e89b-12d3-a456-426614174000"
+
+    (** The configuration's 64-character tool contract hash. *)
+    export hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+    (** A one-entry catalog of a provisioned model configuration; it holds no secret. *)
+    export catalog () = "[{\"name\":\"Reviewer\",\"provider\":\"anthropic\",\"model\":\"claude-sonnet\",\"configID\":\"${configId}\",\"contractHash\":\"${hash}\"}]"
+
+    (** The vendor's supported reply: a conversation id, text and no tool calls. *)
+    export reply () = "{\"conversation_id\":\"123e4567-e89b-12d3-a456-426614174001\",\"response\":\"It runs at login; review its signer.\",\"tool_calls\":[]}"
+
+    (** A reply that asks the client to run a tool, which is refused. *)
+    export tooled () = "{\"conversation_id\":\"123e4567-e89b-12d3-a456-426614174001\",\"response\":\"Let me look.\",\"tool_calls\":[{\"name\":\"get_findings\"}]}"
+
+    (** The host-held slices: `work/models` holds `models` and `work/reply` holds `answer`. *)
+    export held (models, answer, key) = Pick::either (key == "work/models", models, Pick::either (key == "work/reply", answer, ""))
+
+    (** The assistant region's current revision. *)
+    export revision envelope = Drive::revision (envelope, "assistant")
+
+    (** The assistant slice an envelope's state carries. *)
+    export slice envelope = Doc::field (Drive::store envelope, "assistant")
+
+    (** The Mac with the assistant page open and AI switched on; the sidebar is then at revision 2. *)
+    export enabled () =
+        opened = Drive::post (Drive::started "macos", Drive::chose ("sidebar", 1, 0, "assistant"))
+        Drive::post (opened, Drive::turned ("assistant", 1, 0, true))
+
+    (** The assistant with the catalog imported, the token and question entered and the question approved. *)
+    export ready () =
+        on = enabled ()
+        asked = Drive::post (on, Drive::tap ("assistant", revision on, 1))
+        loaded = Drive::deliver (asked, Drive::completed ("models", "{\"path\":\"/Users/test/catalog.json\",\"cancelled\":false}"), \key => held (catalog (), "", key))
+        token = Drive::post (loaded, Drive::chose ("assistant", revision loaded, 3, "aaa.bbb.ccc"))
+        question = Drive::post (token, Drive::chose ("assistant", revision token, 4, "Why is this agent flagged?"))
+        Drive::post (question, Drive::turned ("assistant", revision question, 5, true))
+
+    (** The envelope after the send action. *)
+    export sent envelope = Drive::post (envelope, Drive::tap ("assistant", revision envelope, 6))
+
+    (** The send button of the disclosure section. *)
+    export sendButton envelope = Drive::at (envelope, "assistant", [3, 3, 0])
+
+    (** The answer section's text. *)
+    export answer envelope = Shown::text (Drive::at (envelope, "assistant", [4]), 0)
+
+    (** The failure the answer section shows, or "" when it shows none. *)
+    export failure envelope = Shown::text (Drive::at (envelope, "assistant", [4]), 1)
+
+    (** The first request of an envelope. *)
+    export request envelope = listGet (Doc::items (Doc::field (envelope, "requests"))) 0 ?: JsonNull
+
+    (** A request's headers as `name=value` pairs joined by semicolons. *)
+    export headers request = join (mapList (Doc::items (Doc::field (request, "headers")), \item => "${Doc::text (item, "name")}=${Doc::text (item, "value")}")) ";"
+
+(** The optional assistant's cases ([AGENT-VERIFICATION]). *)
+assistantSuite () =
+    // [AGENT-CHOICE] [AGENT-VERIFICATION]: AI is off by default; switching it on or off sends no request.
+    test ("AI is off by default and switching it on or off sends nothing", \() =>
+        first = Drive::started "macos"
+        expect (length (Doc::items (Doc::field (Drive::node (first, "assistant"), "children"))), 2)
+        access = Drive::at (first, "assistant", [1])
+        expect (Shown::kinds access, "toggle,text")
+        expect (Doc::flag (Shown::part (access, 0), "on"), false)
+        expect (Doc::number (Shown::part (access, 0), "event"), 0)
+        on = Assisted::enabled ()
+        expect (Drive::tickets on, "")
+        expect (Drive::keys on, "assistant")
+        expect (length (Doc::items (Doc::field (Drive::node (on, "assistant"), "children"))), 5)
+        expect (Doc::text (Assisted::sendButton on, "label"), "Send question")
+        expect (Doc::flag (Assisted::sendButton on, "enabled"), false)
+        expect (Assisted::answer on, "No request has been sent.")
+        off = Drive::post (on, Drive::turned ("assistant", Assisted::revision on, 0, false))
+        expect (Drive::tickets off, "")
+        expect (length (Doc::items (Doc::field (Drive::node (off, "assistant"), "children"))), 2)
+        expect (Doc::flag (Assisted::slice off, "enabled"), false))
+
+    // [AGENT-CLIENT] [AGENT-PRIVACY]: a catalog is imported and validated, the token stays in the session, and any edit
+    // withdraws approval, so only the approved text is ever sent, with the end-user token as a bearer.
+    test ("a question is sent only with a valid catalog, a session token and approval, exactly as approved", \() =>
+        on = Assisted::enabled ()
+        asked = Drive::post (on, Drive::tap ("assistant", Assisted::revision on, 1))
+        expect (Drive::tickets asked, "models")
+        expect (Doc::text (Assisted::request asked, "kind"), "choose-file")
+        expect (Doc::number (Assisted::request asked, "limit"), 100000)
+        expect (Doc::text (Assisted::request asked, "slice"), "work/models")
+        bad = Drive::deliver (asked, Drive::completed ("models", "{\"path\":\"/Users/test/catalog.json\",\"cancelled\":false}"), \key => Assisted::held ("[{\"name\":\"x\"}]", "", key))
+        expect (Assisted::failure bad, "Invalid model catalog")
+        expect (length (Doc::items (Doc::field (Assisted::slice bad, "configs"))), 0)
+        expect (Drive::keys (Drive::post (asked, Drive::completed ("models", "{\"path\":\"\",\"cancelled\":true}"))), "")
+        ready = Assisted::ready ()
+        picker = Drive::at (ready, "assistant", [2, 1])
+        expect (Doc::text (picker, "selected"), Assisted::configId)
+        expect (length (Doc::items (Doc::field (picker, "choices"))), 2)
+        expect (Doc::text (Assisted::slice ready, "bearer"), "aaa.bbb.ccc")
+        expect (Doc::flag (Assisted::slice ready, "approved"), true)
+        expect (Doc::flag (Assisted::sendButton ready, "enabled"), true)
+        edited = Drive::post (ready, Drive::chose ("assistant", Assisted::revision ready, 4, "Why is this agent flagged? "))
+        expect (Doc::flag (Assisted::slice edited, "approved"), false)
+        expect (Doc::flag (Assisted::sendButton edited, "enabled"), false)
+        refused = Assisted::sent edited
+        expect (Drive::tickets refused, "")
+        expect (Assisted::failure refused, "AI disclosure was not approved")
+        sent = Assisted::sent (Drive::post (edited, Drive::turned ("assistant", Assisted::revision edited, 5, true)))
+        expect (Drive::tickets sent, "ask:1700000005")
+        request = Assisted::request sent
+        expect (Doc::text (request, "kind"), "http")
+        expect (Doc::text (request, "method"), "POST")
+        expect (Doc::text (request, "url"), "https://api.nimblesite.ai/api/v1/end-user/chat/${Assisted::configId}")
+        expect (Assisted::headers request, "Content-Type=application/json;Authorization=Bearer aaa.bbb.ccc")
+        expect (Doc::number (request, "limit"), 1000000)
+        expect (Doc::text (request, "slice"), "work/reply")
+        body = Doc::parse (Doc::text (request, "body"))
+        expect (Doc::text (body, "message"), "Why is this agent flagged? ")
+        expect (Doc::text (body, "tool_manifest_sha256"), Assisted::hash)
+        expect (Doc::text (Assisted::slice sent, "asking"), "ask:1700000005")
+        expect (Doc::flag (Assisted::sendButton sent, "enabled"), false)
+        expect (Doc::text (Drive::at (sent, "assistant", [3, 3, 1]), "label"), "Cancel")
+        operator = Drive::post (Drive::post (ready, Drive::chose ("assistant", Assisted::revision ready, 3, "sk-operator-key")), Drive::turned ("assistant", 0 - 1, 5, true))
+        expect (contains (join (Doc::texts (operator, "diagnostics")) ";") "revision", true))
+
+    // [AGENT-CLIENT]: an operator key is never accepted as the token; the request is refused before anything is sent.
+    test ("an operator key is refused as a session token and nothing is sent", \() =>
+        ready = Assisted::ready ()
+        keyed = Drive::post (ready, Drive::chose ("assistant", Assisted::revision ready, 3, "sk-operator-key"))
+        approved = Drive::post (keyed, Drive::turned ("assistant", Assisted::revision keyed, 5, true))
+        refused = Assisted::sent approved
+        expect (Drive::tickets refused, "")
+        expect (Assisted::failure refused, "Use a valid end-user JWT; operator API keys are not supported"))
+
+    // [AGENT-ANSWERS] [AGENT-TOOLS] [AGENT-VERIFICATION]: a reply is unverified text; a tool request runs nothing; an HTTP
+    // error is reported without a retry; a reply to a cancelled request is ignored.
+    test ("a reply shows as unverified text, a tool request is refused, an HTTP error is reported and a stale reply is ignored", \() =>
+        sent = Assisted::sent (Assisted::ready ())
+        ticket = Drive::tickets sent
+        replied = Drive::deliver (sent, Drive::completed (ticket, TestLit::kStatus200), \key => Assisted::held ("", Assisted::reply (), key))
+        expect (Assisted::answer replied, "It runs at login; review its signer.")
+        expect (Doc::text (Assisted::slice replied, "asking"), "")
+        expect (Drive::tickets replied, "")
+        tooled = Drive::deliver (sent, Drive::completed (ticket, TestLit::kStatus200), \key => Assisted::held ("", Assisted::tooled (), key))
+        expect (Assisted::failure tooled, "Unsupported agent response or tool request. No local tool was executed.")
+        expect (Drive::tickets tooled, "")
+        denied = Drive::post (sent, Drive::completed (ticket, "{\"status\":402}"))
+        expect (contains (Assisted::failure denied) "HTTP 402", true)
+        expect (contains (Assisted::failure denied) "No automatic retry", true)
+        offline = Drive::post (sent, Drive::failed (ticket, "The network is unreachable"))
+        expect (Assisted::failure offline, "The network is unreachable")
+        cancelled = Drive::post (sent, Drive::tap ("assistant", Assisted::revision sent, 7))
+        expect (Doc::text (Assisted::request cancelled, "kind"), "cancel")
+        expect (Doc::text (Assisted::request cancelled, "target"), ticket)
+        expect (Doc::text (Assisted::slice cancelled, "asking"), "")
+        late = Drive::deliver (cancelled, Drive::completed (ticket, TestLit::kStatus200), \key => Assisted::held ("", Assisted::reply (), key))
+        expect (Drive::keys late, "")
+        expect (Doc::text (Assisted::slice late, "reply"), ""))
+
+    // [AGENT-CLIENT]: leaving the assistant or switching it off discards the token and stops a request in flight.
+    test ("leaving the assistant or switching it off discards the token and stops a request in flight", \() =>
+        sent = Assisted::sent (Assisted::ready ())
+        left = Drive::post (sent, Drive::chose ("sidebar", 2, 0, "review"))
+        expect (Doc::text (Drive::route left, "tab"), "review")
+        expect (Doc::text (Assisted::request left, "kind"), "cancel")
+        expect (Doc::text (Assisted::slice left, "bearer"), "")
+        expect (Doc::text (Assisted::slice left, "asking"), "")
+        again = Assisted::sent (Assisted::ready ())
+        off = Drive::post (again, Drive::turned ("assistant", Assisted::revision again, 0, false))
+        expect (Doc::text (Assisted::request off, "kind"), "cancel")
+        expect (Doc::text (Assisted::slice off, "bearer"), "")
+        expect (Doc::text (Assisted::slice off, "reply"), "")
+        expect (Doc::flag (Assisted::slice off, "enabled"), false))

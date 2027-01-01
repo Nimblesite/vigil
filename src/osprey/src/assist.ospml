@@ -1,0 +1,129 @@
+// Implements [AGENT-INTEGRATION], [AGENT-CHOICE], [AGENT-PRIVACY] and
+// [AGENT-CLIENT]: the optional assistant is off by default, discloses only
+// the approved question, keeps the end-user token for the session only,
+// never runs a tool ([AGENT-TOOLS]) and shows replies as unverified text
+// ([AGENT-ANSWERS]).
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import ui::Requests
+import ui::Runtime
+
+(** The optional assistant's workflow: off by default, it discloses only the approved question, keeps the token for the session only and never runs a tool ([AGENT-CHOICE], [AGENT-PRIVACY], [AGENT-CLIENT]). *)
+module Assist
+    // Any change to what would be sent withdraws approval and stops a request in flight.
+    stopped store =
+        assistant = store.assistant
+        cancel = Pick::either (assistant.asking == "", [], [Requests::ask ("cancel", ui::Cancel(cancelled = assistant.asking))])
+        ui::Step(stepStore = store(assistant = assistant(asking = "", approved = false, replyText = "")), requests = cancel, writes = [])
+
+    with (step, changed) = step(stepStore = changed)
+
+    (** Turns the assistant on or off. Turning it off discards the token and withdraws approval, and cancels a request in flight ([AGENT-CHOICE]). *)
+    export enable (store, on) =
+        halted = stopped store
+        quiet = halted.stepStore
+        assistant = quiet.assistant
+        Pick::either (on, Runtime::step (store(assistant = assistant(aiEnabled = true))), with (halted, quiet(assistant = assistant(aiEnabled = false, bearer = ""))))
+
+    (** Leaving the assistant discards the token and stops any request. *)
+    export leave store =
+        halted = stopped store
+        quiet = halted.stepStore
+        assistant = quiet.assistant
+        with (halted, quiet(assistant = assistant(bearer = "")))
+
+    (** Chooses the model configuration `id`; changing what would be sent withdraws approval and stops a request in flight. *)
+    export choose (store, id) =
+        halted = stopped store
+        quiet = halted.stepStore
+        assistant = quiet.assistant
+        with (halted, quiet(assistant = assistant(chosenConfig = id)))
+
+    (** Holds the person's token for this session only; changing it withdraws approval and stops a request in flight ([AGENT-CLIENT]). *)
+    export bearer (store, token) =
+        halted = stopped store
+        quiet = halted.stepStore
+        assistant = quiet.assistant
+        with (halted, quiet(assistant = assistant(bearer = token)))
+
+    (** [AGENT-PRIVACY-QUESTION-CONTEXT] An edit cancels the old question, clears its answer and withdraws approval. *)
+    export question (store, text) =
+        halted = stopped store
+        quiet = halted.stepStore
+        assistant = quiet.assistant
+        with (halted, quiet(assistant = assistant(question = text)))
+
+    (** Records whether the person approved sending the current question. *)
+    export approve (store, on) =
+        assistant = store.assistant
+        Runtime::step (store(assistant = assistant(approved = on)))
+
+    (** Asks the host to choose a JSON model catalog of at most 100 kB, held under `work/models`. *)
+    export importModels store = ui::Step(stepStore = store, requests = [Requests::ask ("models", ui::ChooseFile(types = ["json"], chosenLimit = 100000, chosenSlice = "work/models"))], writes = [])
+
+    failed (store, reason) =
+        assistant = store.assistant
+        Runtime::step (store(assistant = assistant(aiFailure = reason, asking = "")))
+
+    first configs = match listGet configs 0
+        Success config => config.configId
+        Error _ => ""
+
+    loaded (store, configs) =
+        halted = stopped store
+        quiet = halted.stepStore
+        assistant = quiet.assistant
+        with (halted, quiet(assistant = assistant(configs = configs, chosenConfig = first configs, aiFailure = "")))
+
+    // [AGENT-PRIVACY-CATALOG-FAILURE] A rejected replacement does not complete the active question.
+    catalogFailed (store, reason) =
+        assistant = store.assistant
+        Runtime::step (store(assistant = assistant(aiFailure = reason)))
+
+    (** Reads the chosen model catalog. A cancelled choice changes nothing, and a catalog that fails validation is reported, never used. *)
+    export models (store, outcome) = match outcome
+        Error reason => catalogFailed (store, reason)
+        Success result => match Results::cancelled result
+            true => Runtime::step store
+            false => match Agent::catalog (perform ui::Slices.fetch "work/models")
+                Error reason => catalogFailed (store, reason)
+                Success configs => loaded (store, configs)
+
+    chosen : Store -> Result<AgentConfig, string>
+    chosen store = Lists::find (store.assistant.configs, \config => config.configId == store.assistant.chosenConfig)
+
+    sending (context, store, capability) =
+        assistant = store.assistant
+        ticket = "ask:${context.now}"
+        ui::Step(stepStore = store(assistant = assistant(asking = ticket, aiFailure = "", replyText = "", approved = false)), requests = [Requests::ask (ticket, capability)], writes = [])
+
+    (** Sends the approved question to the chosen configuration, once. *)
+    export ask (context, store) = match chosen store
+        Error _ => failed (store, "Select a model configuration")
+        Success config => match Agent::request (config, store.assistant.bearer, store.assistant.question, store.assistant.aiEnabled && store.assistant.approved, "work/reply")
+            Error reason => failed (store, reason)
+            Success capability => sending (context, store, capability)
+
+    (** Stops the request in flight and withdraws approval. *)
+    export cancel store = stopped store
+
+    replied (store, result) = match Doc::number (result, "status")
+        200 => match Agent::reply (perform ui::Slices.fetch "work/reply")
+            Error reason => failed (store, reason)
+            Success text => reply (store, text)
+        status => failed (store, Results::http status)
+
+    reply (store, text) =
+        assistant = store.assistant
+        Runtime::step (store(assistant = assistant(replyText = text, asking = "")))
+
+    // A reply to anything but the request in flight is ignored.
+    (** Shows the reply to the current request; a reply to a request that was cancelled or replaced is ignored. *)
+    export answered (store, ticket, outcome) = match ticket == store.assistant.asking
+        false => Runtime::step store
+        true => match outcome
+            Error reason => failed (store, reason)
+            Success result => replied (store, result)

@@ -1,0 +1,36 @@
+// [SECURITY-PACKAGES-SOURCES-NVD]: independent discovery needs actual owned requests.
+namespace vigiltests
+
+import ui::Doc
+import ui::Requests
+import vigil::Codec
+
+(** Synthetic zlib receipt; all requests are inspected, never performed. *)
+module PackageNvdRun
+    (** Approve the real package controls for one exact core formula/version. *)
+    export asked () =
+        record = vigil::Parse::receipt ("{\"source\":{\"tap\":\"homebrew/core\"},\"installed_on_request\":true,\"poured_from_bottle\":true}", "/opt/homebrew/Cellar/zlib/1.2.12", 1700000000) ?: KevRun::receipt ("missing", "unknown")
+        section = Flags::section (vigil::Packages, vigil::Available, [record])
+        first = Snap::openWith (Drive::launch ("macos", 0, "[\"--page\",\"packages\"]"), [Requests::write ("section/packages", Codec::sectionText section)], ObservationComponent::render)
+        expect (contains (Doc::write (Snap::rendered (first, "sidebar"))) "Packages", false)
+        asked = PackageRun::run (PackageRun::approved first)
+        expect (Snap::tickets asked, "scan:1:package-check")
+        expect (Doc::flag (Snap::slice (asked, "query"), "consent"), false)
+        asked
+
+    (** Complete only the outstanding aggregate, keeping every real framework binding. *)
+    export started () = PackageRun::ran (asked (), 0, SourceComponent::empty (), "")
+
+    (** An aggregate empty result cannot skip independent NVD discovery. *)
+    export independent () =
+        checked = started ()
+        expect (Snap::tickets checked, "scan:1:package-nvd-os")
+        request = Snap::request checked
+        expect (Doc::text (request, "kind"), "run")
+        expect (Doc::text (request, "executable"), "/usr/bin/sw_vers")
+        expect (join (Doc::texts (request, "arguments")) " ", "-productVersion")
+        expect (Doc::number (request, "timeout"), 10000)
+        expect (Snap::busy checked, true)
+
+packageNvdDiscoverySuite () =
+    test ("an approved aggregate no-match still starts independent package NVD applicability checking", \() => PackageNvdRun::independent ())

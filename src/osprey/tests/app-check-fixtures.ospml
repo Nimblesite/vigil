@@ -1,0 +1,130 @@
+// [SECURITY-APPS-VULNERABILITIES] [UI-TESTING]: NVD CVE API 2.0 pages and
+// app inventories as the host would hold them. Every page follows the
+// documented response shape; nothing here touches a device or the network.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Codec
+import vigil::Nvd
+import vigil::Parse
+
+(** NVD CVE API 2.0 pages built from criteria, nodes and configurations. *)
+module NvdPage
+    (** One `cpeMatch` entry; `bounds` holds any version range members, each led by a comma. *)
+    export entry (criteria, vulnerable, bounds) = "{\"vulnerable\":${vulnerable},\"criteria\":\"${criteria}\",\"matchCriteriaId\":\"00000000-0000-0000-0000-000000000000\"${bounds}}"
+
+    (** A node joining `entries` with `operator`, negated when `negate` is `true`. *)
+    export node (operator, negate, entries) = "{\"operator\":\"${operator}\",\"negate\":${negate},\"cpeMatch\":[${join entries ","}]}"
+
+    (** A configuration joining `nodes` with `operator`. *)
+    export config (operator, nodes) = "{\"operator\":\"${operator}\",\"nodes\":[${join nodes ","}]}"
+
+    (** One CVE with a CVSS v3.1 severity, optional `extra` members (each ending in a comma) and its configurations. *)
+    export cve (id, level, extra, configs) = "{\"cve\":{\"id\":\"${id}\",\"sourceIdentifier\":\"cve@mitre.org\",\"published\":\"2026-01-01T00:00:00.000\",\"vulnStatus\":\"Analyzed\",${extra}\"metrics\":{\"cvssMetricV31\":[{\"type\":\"Primary\",\"cvssData\":{\"baseSeverity\":\"${level}\"}}]},\"configurations\":[${join configs ","}]}}"
+
+    (** A page of `items` from `start`, `per` long, of `total` candidates. *)
+    export page (start, per, total, items) = "{\"resultsPerPage\":${per},\"startIndex\":${start},\"totalResults\":${total},\"format\":\"NVD_CVE\",\"version\":\"2.0\",\"timestamp\":\"2026-10-27T00:00:00.000\",\"vulnerabilities\":[${join items ","}]}"
+
+    (** A page with no candidates. *)
+    export empty () = page (0, 0, 0, [])
+
+    (** One CVE as the evaluator reads it. *)
+    export record text = Doc::field (Doc::parse text, "cve")
+
+    (** macOS before 26.8 is vulnerable and known exploited; a Git CVE names macOS only as its platform. *)
+    export macos () = page (0, 2, 2, [
+        cve ("CVE-2026-10001", "HIGH", "\"cisaExploitAdd\":\"2026-09-01\",\"cisaVulnerabilityName\":\"Apple macOS Kernel Flaw\",", [config ("OR", [node ("OR", "false", [entry ("cpe:2.3:o:apple:macos:*:*:*:*:*:*:*:*", "true", ",\"versionStartIncluding\":\"26.0\",\"versionEndExcluding\":\"26.8\"")])])]),
+        cve ("CVE-2021-21300", "HIGH", "", [config ("AND", [node ("OR", "false", [entry ("cpe:2.3:a:git-scm:git:*:*:*:*:*:*:*:*", "true", ",\"versionEndExcluding\":\"2.30.2\"")]), node ("OR", "false", [entry ("cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*", "false", "")])])]),
+    ])
+
+    (** One CVE whose single OR configuration holds one `cpeMatch` entry. *)
+    export single (id, level, criteria, vulnerable, bounds) =
+        item = entry (criteria, vulnerable, bounds)
+        cve (id, level, "", [config ("OR", [node ("OR", "false", [item])])])
+
+    (** One CVE whose AND configuration joins `first` with a second node holding `second`. *)
+    export paired (id, level, first, second, negateSecond) =
+        firstNode = node ("OR", "false", [first])
+        secondNode = node ("OR", negateSecond, [second])
+        cve (id, level, "", [config ("AND", [firstNode, secondNode])])
+
+    (** Safari's first page: Safari before 18.2 is vulnerable; one more candidate follows. *)
+    export safariFirst () =
+        item = single ("CVE-2026-20001", "CRITICAL", "cpe:2.3:a:apple:safari:*:*:*:*:*:*:*:*", "true", ",\"versionEndExcluding\":\"18.2\"")
+        page (0, 1, 2, [item])
+
+    (** Safari's second page: a CVE that applies only on Windows. *)
+    export safariSecond () =
+        safari = entry ("cpe:2.3:a:apple:safari:*:*:*:*:*:*:*:*", "true", "")
+        windows = entry ("cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*", "false", "")
+        page (1, 1, 2, [paired ("CVE-2026-20002", "MEDIUM", safari, windows, "false")])
+
+(** App inventories for the check, as collection would hold them. *)
+module AppInventory
+    plist (bundle, version) = Doc::parse "{\"CFBundleShortVersionString\":\"${version}\",\"CFBundleIdentifier\":\"${bundle}\"}"
+
+    (** An app record as collection reads it from the bundle's Info.plist. *)
+    export app (path, bundle, version) = Parse::app (path, plist (bundle, version), [], 1700000001)
+
+    (** Six apps, one for every outcome: an unsigned build, a built-in app, a clear app, an unversioned one, an affected one and one without a reviewed identity. *)
+    export records () = [
+        app ("/Applications/Broken.app", "com.google.Chrome", "1.0"), app ("/System/Applications/Calculator.app", "com.apple.calculator", "11.0"),
+        app ("/Applications/Firefox.app", "org.mozilla.firefox", "152.0.6"), Parse::app ("/Applications/Odd.app", Doc::parse "{\"CFBundleIdentifier\":\"com.microsoft.VSCode\"}", [], 1700000001),
+        app ("/Applications/Safari.app", "com.apple.Safari", "18.0"), app ("/Applications/Tool.app", "com.example.tool", "2.1"),
+    ]
+
+    (** The six apps as the collected Apps section the host holds. *)
+    export section () = Codec::sectionText (vigil::Section(area = vigil::Apps, coverage = vigil::Available, reason = "Readable standard application folders.", records = records (), collected = 1700000001))
+
+    (** The Mac after its first snapshot, with the six apps held as its Apps section and the Apps page open. *)
+    export opened () =
+        done = Mac::archived (Mac::snapshot (Snap::launched (), "/Users/test/.hidden/agent"))
+        ObservationComponent::apps (Snap::hold (done, "section/apps", section ()))
+
+(** Drives the app check through the real Apps page controls. *)
+module AppRun
+    kInvestigation = "investigation"
+
+    (** The session after turning the disclosure approval on. *)
+    export approved session = Snap::step (session, Drive::turned (kInvestigation, Snap::revision (session, kInvestigation), Snap::eventOf (session, kInvestigation, "label", "Allow this app check’s requests to NIST NVD"), true))
+
+    (** The session after tapping the run control. *)
+    export run session = Snap::tapped (session, kInvestigation, Snap::eventOf (session, kInvestigation, "label", "Check apps for known vulnerabilities"))
+
+    (** The session after `stage` exited 0 with `stdout`. *)
+    export ok (session, stage, stdout) = Snap::ran (session, stage, 0, stdout, "")
+
+    (** The session after the paced NVD request answered 200 with `page` held under `work/nvd`. *)
+    export page (session, text) = Snap::done (Snap::hold (ok (session, "check-pace", ""), "work/nvd", text), "check-nvd", "{\"status\":200}")
+
+    (** Complete only an actually issued publisher request, retaining its binding assertions. *)
+    export publisher session =
+        expect (Snap::tickets session, "scan:${Snap::generation session}:check-publisher")
+        expect (Doc::text (Snap::request session, "executable"), "/usr/bin/codesign")
+        arguments = Doc::texts (Snap::request session, "arguments")
+        expect (listGet arguments 3 ?: "", "--test-requirement")
+        requirement = listGet arguments 4 ?: ""
+        forEachList ["=anchor apple", "identifier", "info[CFBundleIdentifier]", "info[CFBundleShortVersionString]"] (\piece => expect (contains requirement piece, true))
+        ok (session, "check-publisher", "")
+
+    (** The signature, entitlements and any issued publisher authentication complete in order. *)
+    export signed (session, entitlements) =
+        entitled = ok (ok (session, "check-verify", ""), "check-entitlements", entitlements)
+        match Snap::tickets entitled == "scan:${Snap::generation entitled}:check-publisher"
+            true => publisher entitled
+            false => entitled
+
+    (** The standard Mac snapshot's single app (Safari 18.0, sandboxed) checked, with NVD listing nothing for it or macOS. *)
+    export checked session = page (signed (page (ok (run (approved (ObservationComponent::apps session)), "check-os", "26.7.1\n"), NvdPage::empty ()), "{\"com.apple.security.app-sandbox\":true}"), NvdPage::empty ())
+
+    (** The NVD address the check asks for `cpe` from `start`. *)
+    export address (cpe, start) = Nvd::address (cpe, start)
+
+    (** The text the host holds for region `key`, as last drawn. *)
+    export drawn (session, key) = Doc::write (Snap::rendered (session, key))
+
+    (** True when `key`'s last drawing contains `text`. *)
+    export shows (session, key, text) = contains (drawn (session, key)) text
+
+    (** Preserve the expected text in failure output instead of an anonymous boolean. *)
+    export require (session, key, text) = expect (ui::Pick::either (shows (session, key, text), text, "Absent from ${key}: ${text}"), text)

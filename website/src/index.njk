@@ -1,0 +1,26 @@
+---
+layout: base.njk
+title: Observations with limits
+---
+<section class="hero">
+<p class="eyebrow">Independent security. A different perspective.</p>
+<h1>Your Mac.<br>A little less mystery.</h1>
+<p class="lede">Understand what’s there. See what deserves a closer look.<br>Meet Vigil: a read-only investigation workspace.</p>
+<p>Review startup definitions, macOS security settings and selected file changes. Read the evidence behind each warning.</p>
+<a class="button" href="/about/">Explore the checks ↗</a>
+</section>
+{% if film.currentUI %}
+<section id="film" aria-labelledby="film-title">
+<div class="film">
+{% if film.source and film.captions %}
+<video width="1920" height="1080" controls playsinline preload="none" poster="{{ film.poster }}" aria-label="{{ film.title }}"><source src="{{ film.source }}" type="video/mp4"><track kind="captions" src="{{ film.captions }}" srclang="en" label="English" default></video>
+{% else %}
+<img src="{{ film.poster }}" width="1440" height="700" alt="An ivory aperture opening onto a mint-green light in a dark architectural space">
+{% endif %}
+</div>
+<div class="bar"><h2 id="film-title">A closer look.</h2><p>{% if film.source and film.captions %}{{ film.title }}{% else %}The Vigil film · Not yet available{% endif %}</p><a href="/docs/">Explore the field guide ↗</a></div>
+</section>
+{% endif %}
+<section class="intro"><p class="eyebrow">Less alarm. More understanding.</p><h2>Security starts with<br>seeing clearly.</h2><p class="lede">A background process isn’t a verdict. A missing permission isn’t a clean bill of health. We’re building a calmer way to connect observations, context, and the questions worth asking.</p></section>
+<section id="journal"><div class="bar"><div><p class="eyebrow">The journal</p><h2>Notes from the inside.</h2></div><a href="/journal/">All stories ↗</a></div>{% include "cards.njk" %}</section>
+<section class="intro"><p class="eyebrow">Built with intention</p><h2>Native by design.<br>Private by default.</h2><p class="lede">An Osprey core. An Apple-native interface. Evidence that stays local unless you choose to share it.</p><a class="button" href="/about/">Get to know Vigil ↗</a></section>

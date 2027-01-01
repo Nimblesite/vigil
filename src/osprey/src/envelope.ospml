@@ -1,0 +1,224 @@
+// Implements [UI-STORE], [UI-EVENTS], [UI-PROTOCOL] and [UI-EFFECTS]: JSON envelope
+// bridge between Vigil's Swift host (`src/swift/Sources/OspreyNative/`) and published
+// `@osprey/native` (`Tell::walk`, `Tell::themeTold`, `Requests`, `Keyed`).
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Splitters
+import ui::Tell
+
+(** Opaque session state carried between host envelopes: host context, store and signal frames. *)
+type Session S =
+    sessionContext : ui::Context
+    sessionStore : S
+    sessionFrames : List<SignalFrame>
+
+(** All fields of one outgoing host envelope. *)
+type Outgoing S A =
+    nextSession : Session<S>
+    previousFrames : List<SignalFrame>
+    rendered : List<KeyedSnapshot<ui::Node<A>>>
+    outWrites : List<ui::SliceWrite>
+    outRequests : List<ui::Request>
+    diagnostics : List<string>
+    themeJson : Json
+
+(** Decoded incoming host event body. *)
+type Incoming =
+    Control
+        controlRegion : string
+        controlRevision : int
+        controlOrdinal : int
+        controlValue : Json
+    Finished
+        doneTicket : string
+        doneOk : bool
+        donePayload : string
+    Lifecycle
+        phaseName : string
+    Tick
+        tickElapsed : float
+
+(** Serializes `@osprey/native` frames, bindings and capability requests to the Swift host JSON protocol. *)
+module Envelope
+    version = 1
+    kKind = "kind"
+    kKey = "key"
+    kTicket = "ticket"
+    kLimit = "limit"
+    kSlice = "slice"
+    kName = "name"
+    kPath = "path"
+    kPaths = "paths"
+    kTimeout = "timeout"
+    kRegion = "region"
+    kRevision = "revision"
+    kOrdinal = "ordinal"
+    kValue = "value"
+    kArguments = "arguments"
+    kText = "text"
+    kContext = "context"
+    kStore = "store"
+    kFrames = "frames"
+
+    toldJson value = match value
+        ui::ToldText _ words => JsonString words
+        ui::ToldCount _ count => JsonInt count
+        ui::ToldReal _ real => JsonFloat real
+        ui::ToldFlag _ on => JsonBool on
+        ui::ToldRecord _ members => JsonObject (mapList (members, \m => JsonMember (Tell::nameOf m) (toldJson m)))
+        ui::ToldScene _ members _ => JsonObject (mapList (members, \m => JsonMember (Tell::nameOf m) (toldJson m)))
+        ui::ToldList _ items => JsonArray (mapList (items, \item => toldJson item))
+
+    contextJson ctx = JsonObject [
+        Doc::num ("now", ctx.now), Doc::num ("offset", ctx.offset),
+        Doc::str ("platform", ctx.platform), Doc::str ("home", ctx.home),
+        JsonMember kArguments (Doc::strings ctx.arguments),
+    ]
+
+    readContext doc = ui::Context(
+        now = Doc::number (doc, "now"), offset = Doc::number (doc, "offset"),
+        platform = Doc::text (doc, "platform"), home = Doc::text (doc, "home"),
+        arguments = Doc::texts (doc, kArguments), hostDark = Doc::flag (doc, "dark"),
+    )
+
+    headerJson item = JsonObject [Doc::str (kName, item.headerName), Doc::str (kValue, item.headerValue)]
+
+    hostArgs items = JsonObject (mapList (items, \item => Doc::str (item.headerName, item.headerValue)))
+
+    req (ticket, kindName, fields) = JsonObject (listConcat [Doc::str (kTicket, ticket), Doc::str (kKind, kindName)] fields)
+
+    requestJson item = match item.capability
+        ui::Run exe args timeout limit plist slice => req (item.ticket, "run", [Doc::str ("executable", exe), JsonMember kArguments (Doc::strings args), Doc::num (kTimeout, timeout), Doc::num (kLimit, limit), Doc::bit ("plist", plist), Doc::str (kSlice, slice)])
+        ui::ListDirectories dirs limit slice => req (item.ticket, "list-directories", [JsonMember kPaths (Doc::strings dirs), Doc::num (kLimit, limit), Doc::str (kSlice, slice)])
+        ui::ReadPropertyLists plists keys suffixes limit slice => req (item.ticket, "read-plists", [JsonMember kPaths (Doc::strings plists), JsonMember "keys" (Doc::strings keys), JsonMember "suffixes" (Doc::strings suffixes), Doc::num (kLimit, limit), Doc::str (kSlice, slice)])
+        ui::ReadTexts texts limit slice => req (item.ticket, "read-texts", [JsonMember kPaths (Doc::strings texts), Doc::num (kLimit, limit), Doc::str (kSlice, slice)])
+        ui::Fingerprint file limit => req (item.ticket, "fingerprint", [Doc::str (kPath, file), Doc::num (kLimit, limit)])
+        ui::StoreRead name limit slice => req (item.ticket, "store-read", [Doc::str (kName, name), Doc::num (kLimit, limit), Doc::str (kSlice, slice)])
+        ui::StoreWrite name slice => req (item.ticket, "store-write", [Doc::str (kName, name), Doc::str (kSlice, slice)])
+        ui::StoreList folder => req (item.ticket, "store-list", [Doc::str (kName, folder)])
+        ui::StoreDelete name => req (item.ticket, "store-delete", [Doc::str (kName, name)])
+        ui::Http method url headers body limit deadline slice => req (item.ticket, "http", [Doc::str ("method", method), Doc::str ("url", url), JsonMember "headers" (JsonArray (mapList (headers, headerJson))), Doc::str ("body", body), Doc::num (kLimit, limit), Doc::num (kTimeout, deadline), Doc::str (kSlice, slice)])
+        ui::HostCall space op args timeout limit slice => req (item.ticket, "host-call", [Doc::str ("namespace", space), Doc::str ("operation", op), JsonMember kArguments (hostArgs args), Doc::num (kTimeout, timeout), Doc::num (kLimit, limit), Doc::str (kSlice, slice)])
+        ui::RunningApplications => req (item.ticket, "running-applications", [])
+        ui::ChooseFile types limit slice => req (item.ticket, "choose-file", [JsonMember "types" (Doc::strings types), Doc::num (kLimit, limit), Doc::str (kSlice, slice)])
+        ui::ChooseFolder => req (item.ticket, "choose-folder", [])
+        ui::SaveFile name slice => req (item.ticket, "save-file", [Doc::str (kName, name), Doc::str (kSlice, slice)])
+        ui::Reveal path => req (item.ticket, "reveal", [Doc::str (kPath, path)])
+        ui::OpenSettings pane => req (item.ticket, "open-settings", [Doc::str ("pane", pane)])
+        ui::Cancel target => req (item.ticket, "cancel", [Doc::str ("target", target)])
+        _ => req (item.ticket, "unsupported", [])
+
+    frames regions = mapList (regions, \region => signalFrame region)
+
+    tree node = toldJson (Tell::first (Tell::walk ([], node)))
+
+    patch region = JsonObject [Doc::str (kKey, region.snapshotKey), Doc::num (kRevision, region.snapshotRevision), JsonMember "node" (tree region.snapshotValue)]
+
+    patches (regions, previous) = mapList (filterList (regions, \region => region.snapshotRevision != signalRevisionOf previous region.snapshotKey), patch)
+
+    removed (regions, previous) = mapList (filterList (previous, \frame => Lists::any (regions, \region => region.snapshotKey == signalFrameKey frame) == false), \frame => signalFrameKey frame)
+
+    sliceJson write = JsonObject [Doc::str (kKey, write.sliceKey), Doc::str (kText, write.sliceText)]
+
+    saveSession (session, save) = Doc::write (JsonObject [JsonMember kContext (contextJson session.sessionContext), JsonMember kStore (save session.sessionStore), JsonMember kFrames (signalFramesJson session.sessionFrames)])
+
+    loadSession (saved, decodeStore) =
+        doc = Doc::parse saved
+        Session(sessionContext = readContext (Doc::field (doc, kContext)), sessionStore = decodeStore (Doc::field (doc, kStore)), sessionFrames = signalFramesFromJson (Doc::field (doc, kFrames)))
+
+    emit (out, save) =
+        sessionText = saveSession (out.nextSession, save)
+        changed = patches (out.rendered, out.previousFrames)
+        Doc::write (JsonObject [
+            Doc::num ("version", version), Doc::str ("state", sessionText),
+            JsonMember "slices" (JsonArray (mapList (out.outWrites, sliceJson))),
+            JsonMember "patches" (JsonArray changed),
+            JsonMember "removed" (Doc::strings (removed (out.rendered, out.previousFrames))),
+            JsonMember "requests" (JsonArray (mapList (out.outRequests, requestJson))),
+            JsonMember "diagnostics" (Doc::strings out.diagnostics),
+            JsonMember "theme" out.themeJson,
+        ])
+
+    (** Produces the initial host envelope with theme and all regions. *)
+    export start (source, init, render, save, theme) =
+        host = readContext (Doc::parse source)
+        first = init host
+        regions = render (first.stepStore, first.stepStore, [], first.writes)
+        session = Session(sessionContext = host, sessionStore = first.stepStore, sessionFrames = frames regions)
+        out = Outgoing(nextSession = session, previousFrames = [], rendered = regions, outWrites = first.writes, outRequests = first.requests, diagnostics = [], themeJson = toldJson (Tell::themeTold ("theme", theme)))
+        emit (out, save)
+
+    refuse (session, problem, save, none) = emit (Outgoing(nextSession = session, previousFrames = [], rendered = none, outWrites = [], outRequests = [], diagnostics = [problem], themeJson = JsonNull), save)
+
+    bindValue (control, value) = match control
+        ui::Tap action => Success(value = ui::Act(act = action))
+        ui::TextInput action => match value
+            JsonString text => Success(value = ui::Entered(entry = action, entered = text))
+            _ => Error(message = "Event value has the wrong kind for a text control")
+        ui::FlagInput action => match value
+            JsonBool on => Success(value = ui::Switched(toggle = action, switched = on))
+            _ => Error(message = "Event value has the wrong kind for a toggle control")
+        ui::ChoiceInput action => match value
+            JsonString chosen => Success(value = ui::Chose(chooser = action, chosen = chosen))
+            _ => Error(message = "Event value has the wrong kind for a choice control")
+        ui::SizeInput action => match value
+            JsonInt width => Success(value = ui::Resized(resizer = action, resized = Splitters::clamp width))
+            _ => Error(message = "Event value has the wrong kind for a splitter control")
+        _ => Error(message = "Unsupported control binding")
+
+    issued (regions, key, ordinal) = match Lists::find (regions, \region => region.snapshotKey == key)
+        Error _ => Error(message = "Region ${key} is no longer shown")
+        Success region => match listGet (Tell::walk ([], region.snapshotValue)).bindings ordinal
+            Error _ => Error(message = "Unknown control ${ordinal} in region ${key}")
+            Success control => Success(value = control)
+
+    binding (regions, key, ordinal, value) = match issued (regions, key, ordinal)
+        Error problem => Error(message = problem)
+        Success control => bindValue (control, value)
+
+    resolve (session, key, revision, ordinal, value, render) = match revision > 0 && signalRevisionOf session.sessionFrames key == revision
+        false => Error(message = "Stale control: region ${key} revision ${revision} is not current")
+        true => binding (render (session.sessionStore, session.sessionStore, signalForced session.sessionFrames key, []), key, ordinal, value)
+
+    readUi doc = Control(controlRegion = Doc::text (doc, kRegion), controlRevision = Doc::number (doc, kRevision), controlOrdinal = Doc::number (doc, kOrdinal), controlValue = Doc::field (doc, kValue))
+
+    readCompleted doc = match Doc::flag (doc, "ok")
+        true => Finished(doneTicket = Doc::text (doc, kTicket), doneOk = true, donePayload = Doc::write (Doc::field (doc, "result")))
+        false => Finished(doneTicket = Doc::text (doc, kTicket), doneOk = false, donePayload = Doc::text (doc, "error"))
+
+    readEvent doc = match Doc::text (doc, kKind)
+        "ui" => Success(value = readUi doc)
+        "completed" => Success(value = readCompleted doc)
+        "lifecycle" => Success(value = Lifecycle(phaseName = Doc::text (doc, "phase")))
+        "frame" => Success(value = Tick(tickElapsed = Doc::decimal (doc, "elapsed")))
+        unknown => Error(message = "Unknown event kind ${unknown}")
+
+    outcomeOf (ok, payload) = match ok
+        true => Success(value = payload)
+        false => Error(message = payload)
+
+    toMessage (session, body, render) = match body
+        Control key revision ordinal value => resolve (session, key, revision, ordinal, value, render)
+        Finished ticket ok payload => Success(value = ui::Completed(ticket = ticket, outcome = outcomeOf (ok, payload)))
+        Lifecycle phase => Success(value = ui::Phase(phase = phase))
+        Tick elapsed => Success(value = ui::Frame(elapsed = elapsed))
+
+    advance (session, now, delivered, update, render, save) =
+        next = update (now, session.sessionStore, delivered)
+        regions = render (session.sessionStore, next.stepStore, session.sessionFrames, next.writes)
+        moved = Session(sessionContext = now, sessionStore = next.stepStore, sessionFrames = frames regions)
+        emit (Outgoing(nextSession = moved, previousFrames = session.sessionFrames, rendered = regions, outWrites = next.writes, outRequests = next.requests, diagnostics = [], themeJson = JsonNull), save)
+
+    (** Dispatches one JSON host event against `saved` state and returns the next JSON envelope. *)
+    export dispatch (saved, event, update, render, save, restoreStore) =
+        session = loadSession (saved, restoreStore)
+        doc = Doc::parse event
+        host = session.sessionContext
+        now = host(now = Doc::number (doc, "now"))
+        match readEvent doc
+            Error problem => refuse (session, problem, save, [])
+            Success body => match toMessage (session, body, render)
+                Error problem => refuse (session, problem, save, [])
+                Success delivered => advance (session, now, delivered, update, render, save)

@@ -1,0 +1,68 @@
+// [SECURITY-COLLECTORS-RECEIPTS]: validate every requested bulk result before projection.
+namespace vigil
+
+type BulkKind = NoBulk | DirectoryBulk | PlistBulk | TextBulk
+
+import ui::Doc
+import ui::Lists
+
+(** The pending typed request defines which bulk response rows may be trusted. *)
+module BulkReceipts
+    (** Stable serialization keys for the pending receipt contract. *)
+    export key kind = match kind
+        NoBulk => "none"
+        DirectoryBulk => "directories"
+        PlistBulk => "plists"
+        TextBulk => "texts"
+
+    (** The pending receipt kind from trusted runtime state. *)
+    export named text = match text
+        "directories" => DirectoryBulk
+        "plists" => PlistBulk
+        "texts" => TextBulk
+        _ => NoBulk
+
+    (** Capture the actual typed request, including its exact paths and output slice. *)
+    export expect (scan, capability) = match capability
+        ui::ListDirectories paths _ slice => scan(bulkKind = DirectoryBulk, bulkPaths = paths, bulkSlice = slice)
+        ui::ReadPropertyLists paths _ _ _ slice => scan(bulkKind = PlistBulk, bulkPaths = paths, bulkSlice = slice)
+        ui::ReadTexts paths _ slice => scan(bulkKind = TextBulk, bulkPaths = paths, bulkSlice = slice)
+        _ => scan(bulkKind = NoBulk, bulkPaths = [], bulkSlice = "")
+
+    boolean (doc, name) = Shapes::kind (Doc::field (doc, name)) == "bool"
+
+    strings value = Shapes::kind value == "array" && Lists::all (Doc::items value, \item => Shapes::kind item == "string")
+
+    entry (parent, item) = Shapes::texts (item, ["name", "path"]) && Doc::text (item, "name") != "" && Paths::parent (Doc::text (item, "path")) == parent && Paths::name (Doc::text (item, "path")) == Doc::text (item, "name") && Lists::all (["directory", "link", "hidden"], \name => boolean (item, name))
+
+    directory row =
+        items = Doc::items (Doc::field (row, "entries"))
+        shape = boolean (row, "missing") && boolean (row, "truncated") && Shapes::array (row, "entries") && Lists::all (items, \item => entry (Doc::text (row, "path"), item)) && Lists::distinct (mapList (items, \item => Doc::text (item, "path")))
+        shape && match Doc::flag (row, "missing")
+            true => Doc::text (row, "error") == "" && length items == 0 && Doc::flag (row, "truncated") == false
+            false => Doc::text (row, "error") == "" || length items == 0
+
+    row (kind, item) = Shapes::texts (item, ["path", "error"]) && match kind
+        DirectoryBulk => directory item
+        PlistBulk => Doc::text (item, "error") != "" || (Shapes::object (item, "values") && strings (Doc::field (item, "suffixed")))
+        TextBulk => Doc::text (item, "error") != "" || Shapes::text (item, "text")
+        NoBulk => false
+
+    rows (scan, doc) =
+        field = match scan.bulkKind
+            DirectoryBulk => "paths"
+            _ => "files"
+        items = Doc::items (Doc::field (doc, field))
+        paths = mapList (items, \item => Doc::text (item, "path"))
+        Shapes::array (doc, field) && length paths == length scan.bulkPaths && Lists::distinct paths && Lists::all (scan.bulkPaths, \path => Lists::any (paths, \found => found == path)) && Lists::all (items, \item => row (scan.bulkKind, item))
+
+    invalid () = Error(message = "Malformed collection receipt: missing, unexpected, duplicate or invalid requested rows. Retry the scan; missing evidence cannot establish absence.")
+
+    (** A malformed body or omitted requested path cannot become an empty successful collection. *)
+    export check (scan, result) = match scan.bulkKind
+        NoBulk => Success(value = true)
+        _ => match jsonDecode (perform ui::Slices.fetch scan.bulkSlice)
+            Error _ => invalid ()
+            Success doc => match Shapes::kind result == "object" && rows (scan, doc)
+                true => Success(value = true)
+                false => invalid ()

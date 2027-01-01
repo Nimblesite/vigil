@@ -1,0 +1,84 @@
+// [SECURITY-MACHINE-CVE-TOOLS-DELIVERY]: owned scan, source receipt and local revalidation.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+
+(** Synthetic installed npm files; production controls and dispatch own every request. *)
+module NpmRun
+    (** Synthetic installed metadata root. *)
+    export root = "/opt/homebrew/lib/node_modules"
+    (** Unique installed metadata path for each version control. *)
+    export path version = "${root}/fixture-${version}/node_modules/basic-ftp/package.json"
+    (** Production scan action label. *)
+    export label = "Scan installed npm tools"
+    (** Published OSV 2.7.1 Darwin ARM64 digest. *)
+    export toolHash = "b22c02877a811c8f78956e8643efa554932b7378f590d13f8e97d4e9448a29f3"
+    (** Synthetic database fingerprint. *)
+    export databaseHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+    (** Collected Mac session with the internal package component. *)
+    export opened () = PackageRun::opened (Mac::snapshot (Snap::launched (), "/usr/local/bin/good"))
+    (** Tap the actual scanner binding at the fixture clock. *)
+    export tap session = ObservationComponent::post (session, Drive::tapAt (TestLit::kObservationComponent, Snap::revision (session, TestLit::kObservationComponent), Snap::eventOf (session, TestLit::kObservationComponent, "label", label), 1794270000))
+    (** Complete the requested scanner stage in its current generation. *)
+    export done (session, stage, body) = ObservationComponent::post (session, Drive::completedAt ("scan:${Snap::generation session}:${stage}", body, 1794270001))
+    (** Deliver scanner stdout and exit status through owned receipts. *)
+    export ran (session, status, text) = done (Snap::hold (session, "work/run", text), "npm-scan", "{\"status\":${status},\"stderr\":\"\"}")
+    (** Deliver the requested file fingerprint. *)
+    export fingerprint (session, stage, path, hash) = done (session, stage, "{\"path\":\"${path}\",\"sha256\":\"${hash}\",\"bytes\":123,\"device\":1,\"inode\":2}")
+    (** Approve the scan and complete its folder chooser. *)
+    export chosen () = done (tap (PackageRun::approved (opened ())), "npm-choose", "{\"cancelled\":false,\"path\":\"${root}\"}")
+    (** Verify the pinned scanner before execution. *)
+    export ready () = fingerprint (chosen (), "npm-tool", "/Users/test/.local/bin/osv-scanner", toolHash)
+    (** Installed metadata used for local revalidation. *)
+    export metadata version = "{\"name\":\"basic-ftp\",\"version\":\"${version}\"}"
+    (** Published advisory identity with minimal synthetic matching fields. *)
+    export advisory = "{\"id\":\"GHSA-5rq4-664w-9x2c\",\"aliases\":[\"CVE-2026-27699\"],\"summary\":\"Path traversal\",\"modified\":\"2026-02-25T00:00:00Z\",\"database_specific\":{\"severity\":\"CRITICAL\"},\"affected\":[{\"package\":{\"name\":\"basic-ftp\",\"ecosystem\":\"npm\"},\"ranges\":[{\"type\":\"SEMVER\",\"events\":[{\"introduced\":\"0\"},{\"fixed\":\"5.2.0\"}]}]}]}"
+    (** One installed source and its reported advisories. *)
+    export group (version, vulnerabilities) = "{\"source\":{\"path\":\"${path version}\",\"type\":\"unknown\"},\"packages\":[{\"package\":{\"name\":\"basic-ftp\",\"version\":\"${version}\",\"ecosystem\":\"npm\"},\"vulnerabilities\":${vulnerabilities}}]}"
+    (** Affected and fixed version controls in one report. *)
+    export report () = "{\"results\":[${group ("5.0.5", "[${advisory}]")},${group ("5.2.0", "[]")}]}"
+    (** Expected local database path. *)
+    export database () = "/Users/test/Library/Caches/local.vigil.security/osv/osv-scalibr/npm/all.zip"
+    (** Complete execution and the database fingerprint. *)
+    export scanned () = fingerprint (ran (ready (), 1, report ()), "npm-database", database (), databaseHash)
+    (** Re-read installed metadata through the requested capability. *)
+    export verified version = done (Snap::hold (scanned (), "work/texts", "{\"files\":[${Mac::text (path "5.0.5", metadata version)},${Mac::text (path "5.2.0", metadata "5.2.0")}]}"), "npm-files", "{}")
+
+(** Independent current CVE/public fix, exact installed paths and a fixed-version control. *)
+npmScannerSuite () =
+    test ("installed npm scanning requires approval and verifies tool database and exact local versions before warning", \() =>
+        opened = NpmRun::opened ()
+        expect (contains (Doc::write (Snap::rendered (opened, TestLit::kObservationComponent))) NpmRun::label, true)
+        expect (Snap::tickets (NpmRun::tap opened), "")
+        chosen = NpmRun::chosen ()
+        expect (Doc::text (Snap::request chosen, "kind"), "fingerprint")
+        request = Snap::request (NpmRun::ready ())
+        expect (Doc::text (request, "executable"), "/usr/bin/env")
+        forEachList ["--offline", "--no-ignore", "--all-vulns", "--all-packages", "--config=/dev/null", "--experimental-plugins=javascript/packagejson"] (\flag => expect (contains (Doc::write request) flag, true))
+        expect (Doc::text (Snap::request (NpmRun::scanned ()), "kind"), "read-texts")
+        verified = NpmRun::verified "5.0.5"
+        records = (Snap::section (verified, vigil::Packages) ?: vigil::Flow::failed (vigil::Packages, "missing", 0)).records
+        matched = ui::Lists::find (records, \record => record.path == NpmRun::path "5.0.5") ?: Flags::record ("missing", vigil::Unassessed)
+        expect (matched.rule == vigil::PackageVulnerability, true)
+        expect (contains matched.summary "CVE-2026-27699", true)
+        expect (Facts::get (matched.facts, "npm.database.sha256"), NpmRun::databaseHash)
+        expect (Facts::get (matched.facts, "npm.scanner.sha256"), NpmRun::toolHash)
+        expect (Facts::get (matched.facts, "package.fixed"), "5.2.0")
+        expect (contains (Facts::get (matched.facts, "package.source")) "GHSA-5rq4-664w-9x2c", true)
+        expect (Snap::busy verified, false)
+        expect (contains (Doc::write (JsonArray (Snap::findings verified))) "CVE-2026-27699", true)
+        fixed = ui::Lists::find (records, \record => record.path == NpmRun::path "5.2.0") ?: Flags::record ("missing", vigil::Unassessed)
+        expect (fixed.rule == vigil::PackageVulnerability, false)
+        expect (Facts::get (fixed.facts, "npm.result"), "no-reported-match")
+        expect (contains (Doc::write (Snap::rendered (verified, "sidebar"))) "Packages", false))
+    test ("changed npm metadata cannot turn a scanner report into an installed affected-version warning", \() =>
+        verified = NpmRun::verified "5.2.0"
+        records = (Snap::section (verified, vigil::Packages) ?: vigil::Flow::failed (vigil::Packages, "missing", 0)).records
+        changed = ui::Lists::find (records, \record => record.path == NpmRun::path "5.0.5") ?: Flags::record ("missing", vigil::Unassessed)
+        expect (changed.rule == vigil::PackageCheckIncomplete, true)
+        expect (Facts::get (changed.facts, "package.check"), "unchecked")
+        expect (contains changed.summary "changed", true)
+        expect (contains changed.summary "scan again", true)
+        expect (Snap::busy verified, false))

@@ -1,0 +1,59 @@
+// [UI-EFFECTS-NATIVE-DISPATCH] [SECURITY-ADVISORIES-KEV-FRESHNESS]: synthetic inputs, actual application ABI.
+namespace nativeproof
+
+import ui::Doc
+import ui::Requests
+import vigil::Codec
+
+base = 1700000006
+
+(** Synthetic NVD response evaluated by production constructors; no command or HTTP request is executed. *)
+app requested =
+    record = vigil::AppRecords::targeted (vigil::AppRecords::system ("13.0.0", base), base)
+    page = Doc::parse "{\"format\":\"NVD_CVE\",\"version\":\"2.0\",\"timestamp\":\"2023-11-14T22:13:26Z\",\"startIndex\":0,\"resultsPerPage\":1,\"totalResults\":1,\"vulnerabilities\":[{\"cve\":{\"id\":\"CVE-2023-0001\",\"configurations\":[{\"nodes\":[{\"operator\":\"OR\",\"cpeMatch\":[{\"vulnerable\":true,\"criteria\":\"cpe:2.3:o:apple:macos:*:*:*:*:*:*:*:*\",\"versionEndExcluding\":\"14.0\"}]}]}]}}]}"
+    checked = ui::Pick::either (requested, vigil::Verdicts::requested record, record)
+    vigil::Verdicts::paged (checked, page, base)
+
+(** A small valid catalog, with publication dates coherent with the synthetic host clock. *)
+feed (version, released) = "{\"catalogVersion\":\"${version}\",\"dateReleased\":\"${released}\",\"count\":1,\"vulnerabilities\":[{\"cveID\":\"CVE-2023-0001\",\"vendorProject\":\"Apple\",\"product\":\"macOS\",\"vulnerabilityName\":\"Synthetic fixture\",\"shortDescription\":\"Synthetic test evidence\",\"requiredAction\":\"Apply the vendor update\",\"dateAdded\":\"2023-11-14\"}]}"
+
+(** Host slices holding either the synthetic checked app or no check receipts. *)
+inventory (empty, requested) =
+    records = ui::Pick::either (empty, [], [app requested])
+    apps = vigil::Section(area = vigil::Apps, coverage = vigil::Available, reason = "Synthetic checked inventory", records = records, collected = base)
+    packages = vigil::Section(area = vigil::Packages, coverage = vigil::Available, reason = "No execution receipts", records = [], collected = base)
+    [Requests::write ("section/apps", Codec::sectionText apps), Requests::write ("section/packages", Codec::sectionText packages)]
+
+(** A previous positively correlated warning; an unassessed refresh must retain its original evidence. *)
+previous () =
+    catalog = vigil::Catalog::downloaded (feed ("fixture-old", "2023-11-14T22:00:00Z"), base) ?: vigil::Flow::failed (vigil::Advisories, "Missing fixture", 0)
+    assessed = vigil::Assess::apply (vigil::Exploited::correlated (catalog, inventory (false, true), base))
+    record = listGet assessed.records 0 ?: app true
+    vigil::Findings::create (vigil::Advisories, record, base)
+
+(** Derive the pending ticket from the real supplement constructor, not a fabricated stage. *)
+snapshot now =
+    context = ui::Context(now = now, offset = 0, platform = "macos", home = "/fixture", arguments = [], hostDark = false)
+    initial = vigil::Initial::store context
+    review = initial.review
+    started = vigil::Supplements::download (initial(review = review(findings = [previous ()])))
+    clock = JsonObject [Doc::num ("now", now), Doc::num ("offset", 0), Doc::str ("platform", "macos"), Doc::str ("home", "/fixture"), JsonMember "arguments" (JsonArray [])]
+    Doc::write (JsonObject [JsonMember "context" clock, JsonMember "store" (vigil::Slices::save started.stepStore), JsonMember "frames" (JsonArray [])])
+
+(** One owned catalog completion at the receipt-age boundary or with no receipts. *)
+fixture (expected, now, empty) =
+    held = listAppend (inventory (empty, expected != "unrequested")) (Requests::write ("work/http", feed ("fixture-new", "2023-11-15T22:00:00Z")))
+    slices = JsonArray (mapList (held, \item => JsonObject [Doc::str ("key", item.sliceKey), Doc::str ("text", item.sliceText)]))
+    event = "{\"kind\":\"completed\",\"ticket\":\"scan:1:kev\",\"ok\":true,\"result\":{\"status\":200},\"now\":${now}}"
+    JsonObject [Doc::str ("expected", expected), Doc::str ("state", snapshot now), Doc::str ("event", event), JsonMember "slices" slices]
+
+(** Every expected slice is explicit; an unexpected fetch visibly invalidates the generator's JSON output. *)
+generate () =
+    handle ui::Slices
+        fetch key =>
+            print "Unexpected fixture slice requested: ${key}"
+            "Unexpected fixture slice"
+    limit = satAdd base (vigil::Time::days 1)
+    print (Doc::write (JsonArray [fixture ("matched", satSub limit 1, false), fixture ("expired", satAdd limit 1, false), fixture ("empty", satSub limit 1, true), fixture ("unrequested", satSub limit 1, false)]))
+
+_ = generate ()

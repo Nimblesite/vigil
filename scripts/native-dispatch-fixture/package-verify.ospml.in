@@ -1,0 +1,77 @@
+// [UI-EFFECTS-NATIVE-DISPATCH] [SECURITY-PACKAGES-SOURCES-NVD]: assertions over actual Mac ABI envelopes.
+namespace nativeproof
+
+import ui::Doc
+import ui::Lists
+import vigil::Codec
+import vigil::Facts
+import vigil::Findings
+import vigil::PackageNvdData
+
+(** Decode only the section actually written by the native application. *)
+section envelope =
+    found = Lists::find (Doc::items (Doc::field (envelope, "slices")), \item => Doc::text (item, "key") == "section/packages")
+    Codec::held (Doc::text (found ?: JsonNull, "text"))
+
+(** OS completion queues the bounded pacing command and records its actual local source. *)
+pace (envelope, observed) =
+    requests = Doc::items (Doc::field (envelope, "requests"))
+    asked = Lists::find (requests, \item => Doc::text (item, "ticket") == "scan:1:package-nvd-pace") ?: JsonNull
+    expect (Doc::text (asked, "kind"), "run")
+    expect (Doc::text (asked, "executable"), "/bin/sleep")
+    expect (join (Doc::texts (asked, "arguments")) " ", "6")
+    expect (Doc::number (asked, "timeout"), 15000)
+    record = first observed
+    expect (PackageNvdData::value (record, "os.version"), "13.0.0")
+    expect (PackageNvdData::value (record, "os.source"), "/usr/bin/sw_vers -productVersion")
+    expect (PackageNvdData::value (record, "query"), "")
+
+(** A completed source no-match remains partial and cannot clear a prior vulnerability. *)
+completed (envelope, observed) =
+    expect (contains (Doc::write (Doc::field (envelope, "requests"))) "\"kind\":\"http\"", false)
+    record = first observed
+    expect (PackageNvdData::value (record, "result"), "no-match")
+    expect (PackageNvdData::value (record, "cves"), "")
+    expect (PackageNvdData::checked record, true)
+    expect (Findings::resolves (vigil::PackageVulnerability, record), false)
+    saved = Doc::parse (Doc::text (envelope, "state"))
+    expect (Doc::flag (Doc::field (Doc::field (saved, "store"), "activity"), "busy"), false)
+
+(** [SECURITY-PACKAGES-SOURCES-NVD-FRESHNESS]: invalid receipts cannot manufacture source results. *)
+refused (envelope, observed) =
+    record = first observed
+    expect (PackageNvdData::value (record, "result"), "failed")
+    expect (contains (PackageNvdData::value (record, "problem")) "refresh receipts", true)
+    expect (PackageNvdData::value (record, "cves"), "")
+    expect (PackageNvdData::checked record, false)
+    expect (Findings::resolves (vigil::PackageVulnerability, record), false)
+    expect (contains (Doc::write (Doc::field (envelope, "requests"))) "\"kind\":\"http\"", false)
+
+(** Both native branches preserve the original identity, partial scope and diagnostics. *)
+verify item =
+    envelope = Doc::field (item, "envelope")
+    expect (join (Doc::texts (envelope, "diagnostics")) ";", "")
+    match section envelope
+        Error problem => expect (problem, "Package section required")
+        Success observed =>
+            expect (observed.coverage == vigil::Partial, true)
+            expect (length observed.records, 1)
+            expect (Facts::get ((first observed).facts, "version"), "1.2.12")
+            match Doc::text (item, "expected")
+                "package-nvd-os" => pace (envelope, observed)
+                "package-nvd-page" => completed (envelope, observed)
+                "unrequested" => refused (envelope, observed)
+                "changed" => refused (envelope, observed)
+                "expired" => refused (envelope, observed)
+                unknown => expect (unknown, "Known owned package stage required")
+
+(** Select observed data or an explicit assertion-failure sentinel. *)
+first section = listGet section.records 0 ?: record ()
+
+(** A missing record is an assertion failure sentinel, never interpreted as observed evidence. *)
+record () = vigil::Evidence(evidenceId = "missing", heading = "missing", summary = "", path = "", source = "", observed = 0, facts = [], rule = vigil::Unassessed)
+
+actual = Doc::parse (input ())
+test ("native package NVD OS and page completions preserve provenance and never produce a full-source clearance", \() =>
+    expect (length (Doc::items actual), 5)
+    forEachList (Doc::items actual) verify)

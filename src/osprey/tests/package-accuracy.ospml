@@ -1,0 +1,51 @@
+// [SECURITY-PACKAGES-CHECK]: exact identities, incomplete coverage and failures.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+import vigil::Rules
+
+(** Adversarial Homebrew reports and their expected incomplete outcomes. *)
+module PackageCases
+    (** A synthetic report with controlled version, completeness and skipped-source fields. *)
+    export report (version, complete, outdated) = "{\"findings\":[{\"formula\":\"curl\",\"version\":\"${version}\",\"vulnerabilities\":[{\"id\":\"CVE-2023-38545\",\"severity\":\"HIGH\",\"summary\":\"SOCKS5 heap overflow\",\"aliases\":[],\"fixed_versions\":[\"8.4.0\"]}],\"patched\":[]}],\"checked\":1,\"complete\":${toString complete},\"skipped_formulae\":[],\"outdated_without_sbom\":${outdated},\"unscanned_formulae\":{}}"
+
+    (** Assert that an unmatched installed version remains reviewable and unchecked. *)
+    export unchecked checked =
+        record = Snap::record (checked, vigil::Packages, 0)
+        expect (Facts::get (record.facts, "package.check"), "unchecked")
+        expect (Rules::reviewable record.rule, true)
+        expect (Facts::get (record.facts, "package.cves"), "")
+        expect (contains record.summary "not checked", true)
+        expect (Snap::summary (checked, vigil::Packages), "partial:2")
+
+packageAccuracySuite () =
+    test ("wrong-version reports and outdated source mappings cannot produce either vulnerability or clean claims", \() =>
+        scanned = PackageMatch::scanned ()
+        PackageCases::unchecked (PackageRun::checked (scanned, PackageCases::report ("99.0.0", true, "[]")))
+        PackageCases::unchecked (PackageRun::checked (scanned, PackageCases::report ("8.3.0", false, "[\"curl\"]"))))
+    test ("malformed package reports and tool failures stay visible and never clear prior findings", \() =>
+        known = PackageRun::checked (PackageMatch::scanned (), PackageRun::affected ())
+        failed = PackageRun::ran (PackageRun::asked known, 2, PackageRun::affected (), "tool failed")
+        expect (Snap::summary (failed, vigil::Packages), "failed:0")
+        expect (contains (Snap::reason (failed, vigil::Packages)) "No package is cleared", true)
+        expect (length (Snap::findings failed) > 0, true)
+        expect (contains (Doc::write (Snap::rendered (failed, "observation-component"))) "checking failed", true)
+        malformed = PackageRun::checked (PackageMatch::scanned (), "{}")
+        expect (Snap::summary (malformed, vigil::Packages), "failed:0")
+        expect (contains (Snap::reason (malformed, vigil::Packages)) "Homebrew 7", true))
+    test ("a complete zero-match report remains explicitly limited and approval is consumed per run", \() =>
+        scanned = Mac::snapshot (Snap::launched (), "/usr/local/bin/good")
+        asked = PackageRun::asked scanned
+        expect (Doc::flag (Snap::slice (asked, "query"), "consent"), false)
+        done = PackageRun::ran (asked, 0, "{\"findings\":[],\"checked\":4,\"complete\":true,\"skipped_formulae\":[],\"outdated_without_sbom\":[],\"unscanned_formulae\":{}}", "")
+        record = Snap::record (done, vigil::Packages, 0)
+        expect (Facts::get (record.facts, "package.check"), "unchecked")
+        expect (Facts::get (record.facts, "package.sources"), "incomplete")
+        expect (Snap::summary (done, vigil::Packages), "partial:4")
+        expect (Rules::reviewable record.rule, true)
+        expect (contains record.summary "independent advisory matching is incomplete", true)
+        filtered = ObservationComponent::reviewOnly done
+        expect (length (Doc::items (Doc::field (Snap::rendered (filtered, "observation-inventory"), "rows"))), 4)
+        expect (contains (Doc::write (Snap::rendered (filtered, "observation-inventory"))) "independent advisory matching is incomplete", true)
+        expect (contains (Doc::write (Snap::rendered (done, "observation-component"))) "No known matches does not establish safety", true))

@@ -1,0 +1,19 @@
+// [UI-EFFECTS-COMMAND-RECEIPTS]: malformed host metadata never proves success.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Results
+
+(** Checks the production command decoder with synthetic protection output. *)
+module CommandReceipts
+    (** True only when the production decoder accepts the receipt as command success. *)
+    export accepted receipt = match Results::succeeded ("/usr/bin/csrutil", Results::ran (Doc::parse receipt, "System Integrity Protection status: enabled."))
+        Success _ => true
+        Error _ => false
+
+commandReceiptSuite () =
+    test ("missing or wrongly typed command status cannot authenticate enabled protection output", \() =>
+        forEachList ["{}", "null", "[]", "{\"status\":\"0\",\"stderr\":\"\"}", "{\"status\":false,\"stderr\":\"\"}", "{\"status\":0.0,\"stderr\":\"\"}", "{\"status\":0}", "{\"status\":0,\"stderr\":false}"] (\receipt => expect (CommandReceipts::accepted receipt, false)))
+    test ("only a typed successful command receipt authenticates its output", \() =>
+        expect (CommandReceipts::accepted "{\"status\":0,\"stderr\":\"\"}", true)
+        expect (CommandReceipts::accepted "{\"status\":1,\"stderr\":\"permission denied\"}", false))

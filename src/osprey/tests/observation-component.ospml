@@ -1,0 +1,83 @@
+// [SECURITY-PACKAGES-CHECK] [SECURITY-COVERAGE-HONESTY]: internal composition only.
+namespace vigiltests
+
+import ui::Doc
+import ui::Keyed
+import ui::Lists
+import vigil::Areas
+import vigil::Flow
+import vigil::Regions
+import vigil::Workspace
+
+(** Renders the real gated components for areas production navigation still hides. *)
+module ObservationComponent
+    nodes (frames, changed, official) =
+        pageKey = ui::Pick::either (official, TestLit::kInvestigation, TestLit::kObservationComponent)
+        inventoryKey = ui::Pick::either (official, "inventory", TestLit::kObservationInventory)
+        detailKey = ui::Pick::either (official, "detail", "observation-detail")
+        [Keyed::region (frames, pageKey, changed, Workspace::checkedPage), Keyed::region (frames, inventoryKey, changed, Workspace::checkedInventory), Keyed::region (frames, detailKey, changed, Workspace::checkedDetail)]
+
+    overridden (snapshot, official) = official && Lists::any ([TestLit::kInvestigation, "inventory", "detail"], \key => key == snapshot.snapshotKey)
+
+    (** The real store and framework signals drive both gated and internal components. *)
+    export render (before, store, frames, writes) = renderWith (before, store, frames, writes, false)
+
+    // Same real components and framework-issued bindings, separate from delivery policy.
+    renderWith (before, store, frames, writes, official) =
+        normal = Regions::render (before, store, frames, writes)
+        keys = mapList (Areas::all (), Areas::key)
+        sections = vigil::Sections(sectionKeys = keys, sectionTexts = mapList (keys, \key => Flow::held (writes, Flow::section key)))
+        handle static Signal<vigil::Route>
+            read => store.route
+        handle static Signal<vigil::Focus>
+            read => store.focus
+        handle static Signal<vigil::Query>
+            read => store.query
+        handle static Signal<vigil::Activity>
+            read => store.activity
+        handle static Signal<vigil::Clock>
+            read => store.clock
+        handle static Signal<vigil::Columns>
+            read => store.columns
+        handle static Signal<vigil::Sections>
+            read => sections
+        kept = filterList (normal, \snapshot => overridden (snapshot, official) == false)
+        listConcat kept (nodes (frames, Regions::identities (before, store, writes), official))
+
+    (** Test-only composition for quarantined app workflows; production sidebar is unchanged. *)
+    export appsRender (before, store, frames, writes) = match store.focus.focusArea == (vigil::Apps)
+        true => renderWith (before, store, frames, writes, true)
+        false => Regions::render (before, store, frames, writes)
+
+    (** Enter the internal app composition through real focus changes, not fabricated events. *)
+    export apps session =
+        marked = Snap::hold (session, "test/app-components", "yes")
+        away = Snap::stepWith (marked, Drive::chose ("sidebar", Snap::revision (marked, "sidebar"), 0, "startup"), appsRender)
+        Snap::stepWith (away, Drive::chose ("sidebar", Snap::revision (away, "sidebar"), 0, "apps"), appsRender)
+
+    (** Deliver through the real dispatcher while retaining the component composition. *)
+    export post (session, event) = Snap::stepWith (session, event, render)
+
+    last node =
+        children = Doc::items (Doc::field (node, "children"))
+        listGet children (satSub (length children) 1) ?: JsonNull
+
+    (** The real approval or run control, from the retained framework node. *)
+    export control (session, index) = Doc::number (Shown::part (last (Snap::rendered (session, TestLit::kObservationComponent)), index), "event")
+
+    (** Toggle the actual collection filter without altering collected evidence. *)
+    export reviewOnly session =
+        toggle = last (Shown::part (Snap::rendered (session, TestLit::kObservationComponent), 1))
+        post (session, Drive::turned (TestLit::kObservationComponent, Snap::revision (session, TestLit::kObservationComponent), Doc::number (toggle, "event"), true))
+
+    (** Tap an existing collection remedy by its rendered framework event ID. *)
+    export toolbar (session, label) = toolbarAt (session, label, 1700000005)
+
+    (** Tap an existing remedy at an explicit host time, retaining its issued event ID. *)
+    export toolbarAt (session, label, now) =
+        controls = Doc::items (Doc::field (Snap::rendered (session, TestLit::kObservationComponent), "toolbar"))
+        match Lists::find (controls, \control => Doc::text (control, "label") == label)
+            Error _ =>
+                expect (false, true)
+                session
+            Success control => post (session, Drive::tapAt (TestLit::kObservationComponent, Snap::revision (session, TestLit::kObservationComponent), Doc::number (control, "event"), now))

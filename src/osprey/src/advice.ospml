@@ -1,0 +1,85 @@
+// Implements [SECURITY-ATTENTION-ADVICE]: every review rule tells a person in
+// a sentence or two why it matters, what to do about it and where to read
+// more. Advice is guidance, not a verdict; Vigil changes nothing itself
+// ([SECURITY-ACTIONS]: no deletion, process killing or protection changes).
+namespace vigil
+
+import ui::Pick
+
+(** A public page a person can read for more. *)
+type Guide =
+    guideTitle : string
+    guideAddress : string
+
+(** Why a review rule matters, the advised mitigation and where to read more. *)
+type Advice =
+    risk : string
+    remedy : string
+    guides : List<Guide>
+
+(** The protection checks Vigil runs; collection names its evidence with them. *)
+module Protections
+    (** The heading of the System Integrity Protection record, which advice and rules match on. *)
+    export integrity = "System Integrity Protection"
+
+    (** The heading of the signed system volume record. *)
+    export sealed = "Signed system volume"
+
+    (** The heading of the Gatekeeper record. *)
+    export gatekeeper = "Gatekeeper"
+
+(** Why each review rule matters, what to do about it and where to read more, from authoritative sources ([SECURITY-ATTENTION-ADVICE]). *)
+module Advise
+    guide (title, address) = Guide(guideTitle = title, guideAddress = address)
+
+    apps () = guide ("Apple: Safely open apps on your Mac", "https://support.apple.com/102445")
+
+    unverified () = Advice(risk = "macOS could not validate this app’s signature. This does not establish malware: unsigned developer builds and damaged downloads can fail too.", remedy = "If needed, reinstall from the App Store or the developer’s verified website, then verify again. Otherwise quit and uninstall it.", guides = [apps ()])
+
+    startup () = Advice(risk = "A launch definition points to a hidden path; this does not prove execution. Malware and legitimate developer tools can both use these paths.", remedy = "If unwanted, review System Settings › General › Login Items & Extensions or use the vendor’s uninstaller. Then scan again.", guides = [guide ("Apple: Open items automatically when you log in on Mac", "https://support.apple.com/guide/mac-help/mh15189/mac"), guide ("MITRE ATT&CK T1543.001: Launch Agent", "https://attack.mitre.org/techniques/T1543/001/")])
+
+    sandbox () = Advice(risk = "This app lacks App Sandbox isolation, as many legitimate apps do. Other macOS protections and privacy permissions still apply.", remedy = "No action is needed if you trust its developer. Keep it updated, and give it Full Disk Access, the camera or the microphone only if it needs them.", guides = [guide ("Apple: App Sandbox", "https://developer.apple.com/documentation/security/app-sandbox")])
+
+    integrity () = Advice(risk = "System Integrity Protection restricts changes to protected system locations. Turning it off removes that layer of protection.", remedy = "If not intentional, follow Apple’s Recovery instructions to run csrutil enable, then restart and scan again. On managed Macs, contact your administrator.", guides = [guide ("Apple: About System Integrity Protection on your Mac", "https://support.apple.com/102149"), guide ("Apple: Disabling and Enabling System Integrity Protection", "https://developer.apple.com/documentation/security/disabling-and-enabling-system-integrity-protection")])
+
+    sealed () = Advice(risk = "The signed system volume lets your Mac detect changes to macOS's system files when it starts up. With its check off, a modified system starts without warning.", remedy = "Follow Apple’s Recovery guidance for csrutil authenticated-root enable; SIP must be on too. On managed Macs, contact your administrator. Restart and scan again.", guides = [guide ("Apple Platform Security: Signed system volume security", "https://support.apple.com/guide/security/signed-system-volume-security-secd698747c9/web")])
+
+    gatekeeper () = Advice(risk = "Gatekeeper checks that the apps you open come from an identified developer and that Apple has checked them for known malware. With it off, any downloaded app opens without those checks.", remedy = "Open System Settings › Privacy & Security and, under Security, set Allow applications from to App Store & Known Developers.", guides = [apps ()])
+
+    protection () = Advice(risk = "A Mac security protection reported that it is off, which removes a layer that stops or detects malicious changes.", remedy = "Unless you turned it off on purpose, turn it back on, then scan again.", guides = [guide ("Apple Platform Security", "https://support.apple.com/guide/security/welcome/web")])
+
+    information () = Advice(risk = "Observed information only. Nothing here matched a review rule, which does not mean the device is safe.", remedy = "No action is needed for this entry.", guides = [guide ("NIST SP 800-61r3: Incident response recommendations", "https://csrc.nist.gov/pubs/sp/800/61/r3/final")])
+
+    switched name = match name == Protections::integrity
+        true => integrity ()
+        false => match name == Protections::sealed
+            true => sealed ()
+            false => match name == Protections::gatekeeper
+                true => gatekeeper ()
+                false => protection ()
+
+    packages incomplete = Advice(risk = Pick::either (incomplete, "This installed version was not checked. Missing or ambiguous source evidence cannot establish safety.", "A recorded advisory source reports a vulnerability for this formula/version. Inspect the named source, platform and build conditions; this does not prove exploitation."), remedy = "Review the listed version, CVEs and fixed versions. Update Homebrew and the affected formula through its trusted source, then run the approved check again. Never trust an unknown tap just to complete a check.", guides = [guide ("Homebrew: vulnerability checks and coverage", "https://docs.brew.sh/Manpage#vulns-options-formula-"), guide ("NIST NVD: Vulnerability search", "https://nvd.nist.gov/vuln/search")])
+
+    vulnerable () = Advice(risk = "NIST NVD lists published vulnerabilities whose affected versions include this installed version. This does not prove exploitation; a CVE CISA lists as known exploited is being used in real attacks.", remedy = "Update the app from the App Store or its developer, or install macOS updates in Software Update, then check apps again. If no fixed version exists, follow the vendor’s advisory or remove the app.", guides = [guide ("NIST NVD: Vulnerability search", "https://nvd.nist.gov/vuln/search"), guide ("CISA: Known Exploited Vulnerabilities Catalog", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"), guide ("Apple security releases", "https://support.apple.com/100100")])
+
+    exploited () = Advice(risk = "CISA lists this CVE as exploited in real attacks. A recorded NIST NVD check matched the version and configuration reported in this snapshot. Recheck the current installation before acting; this does not prove this Mac was attacked.", remedy = "Update the matched app or formula now, following CISA’s required action shown below, then run its check again. If no fixed version exists, remove it or follow the vendor’s mitigation.", guides = [guide ("CISA: Known Exploited Vulnerabilities Catalog", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"), guide ("CISA BOD 22-01: Reducing the Significant Risk of Known Exploited Vulnerabilities", "https://www.cisa.gov/news-events/directives/bod-22-01-reducing-significant-risk-known-exploited-vulnerabilities")])
+
+    (** Current check failures override benign-rule advice in the UI and optional AI context. *)
+    export evidence record =
+        given = about (record.rule, record.heading)
+        check = Facts::get (record.facts, "app.check")
+        incomplete = (record.rule == SandboxExposure || record.rule == Information) && check != "" && check != "clear" && check != "affected"
+        given(remedy = Pick::either (incomplete, "Review the check details and the publisher’s security advisories before relying on this installed version. Resolve the reported check failure and rerun the app check; an unsupported identity needs a reviewed mapping, not broader permissions.", given.remedy))
+
+    (** Advice for `rule`; for a protection that is off, `name` says which protection. *)
+    export about : (Rule, string) -> Advice
+    about (rule, name) = match rule
+        PackageVulnerability => packages false
+        PackageCheckIncomplete => packages true
+        AppVulnerability => vulnerable ()
+        KnownExploited => exploited ()
+        SignatureReview => unverified ()
+        HiddenStartup => startup ()
+        SandboxExposure => sandbox ()
+        ProtectionDisabled => switched name
+        _ => information ()

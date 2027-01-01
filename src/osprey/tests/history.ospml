@@ -1,0 +1,147 @@
+// Implements [SECURITY-PRIVACY] and [SECURITY-INVESTIGATION-BUILD]: snapshot
+// history lists kept snapshots newest first, opens one only after the host
+// has read and validated it, reports one that is gone or invalid, archives
+// each finished scan and prunes past 30 snapshots or 30 days, and exports a
+// report only through a save panel. Driven through the real start/dispatch
+// path with fixture host slices; nothing here touches a device.
+namespace vigiltests
+
+import ui::Doc
+import ui::Pick
+import vigil::Scanning
+
+module HistoryLit
+    export kHistory16999950002 = "history/1699995000-2.json"
+
+(** Store listings and the envelopes around opening an archived snapshot. *)
+module Archived
+    (** The real launch dispatcher confirms that no saved findings file exists before a save is expected. *)
+    export ready () =
+        first = Drive::started "macos"
+        expect (Drive::tickets first, TestLit::kLoadFindings)
+        loaded = Drive::post (first, Drive::completed (TestLit::kLoadFindings, TestLit::kFoundFalse))
+        expect (Drive::tickets loaded, TestLit::kLoadBaselines)
+        expect (Doc::text (Assisted::request loaded, "name"), "baselines.json")
+        loaded
+
+    (** A store listing result naming `items`. *)
+    export listing items =
+        quoted = join (mapList (items, \item => jsonQuote item ?: "\"\"")) ","
+        "{\"names\":[${quoted}]}"
+
+    (** The Mac after its launch chain's snapshot-folder listing answered with `result`. *)
+    export listed result =
+        none = TestLit::kFoundFalse
+        loaded = Drive::post (ready (), Drive::completed (TestLit::kLoadBaselines, none))
+        Drive::post (loaded, Drive::completed (TestLit::kLoadHistory, result))
+
+    (** Two kept snapshots, a foreign file and a JSON file whose name carries no time. *)
+    export mixed () = ["1699990000-1.json", "1699995000-2.json", "notes.txt", "bogus.json"]
+
+    (** The stored archive's snapshot names, in order. *)
+    export kept envelope = join (mapList (Doc::items (Doc::field (Doc::field (Drive::store envelope, "archive"), "snapshots")), \item => Doc::text (item, "name"))) ","
+
+    (** The history page's snapshot list. *)
+    export rows envelope = Doc::field (Drive::at (envelope, "history", [1]), "aside")
+
+    (** The history page's report pane. *)
+    export pane envelope = Doc::field (Drive::at (envelope, "history", [1]), "pane")
+
+    (** The envelope after choosing the newest snapshot, as the listing drew it. *)
+    export picked envelope = Drive::post (envelope, Drive::chose ("history", Drive::revision (envelope, "history"), Doc::number (rows envelope, "event"), HistoryLit::kHistory16999950002))
+
+    (** The envelope after the host answered the snapshot read with `result`, holding `stored` as the read file. *)
+    export read (envelope, result, stored) = Drive::deliver (envelope, Drive::completed ("snapshot", result), \key => Pick::either (key == "work/snapshot", stored, ""))
+
+    (** The reason the pane gives when no report is shown. *)
+    export reason envelope = Doc::text (Shown::part (pane envelope, 0), "detail")
+
+    (** `count` snapshot names one second apart, all within 30 days, plus one about 35 days old. *)
+    export crowded count = listAppend (range (0, count) |> fold [] (\(out, index) => listAppend out "${satAdd 1699990000 index}-${index}.json")) "1697000000-99.json"
+
+(** Snapshot history's cases: listing, opening, missing and invalid snapshots, archiving with retention and export ([SECURITY-PRIVACY]). *)
+historySuite () =
+    // [SECURITY-PRIVACY]: the launch chain lists kept snapshots newest first; names Vigil did not write are ignored.
+    test ("the launch chain lists kept snapshots newest first and ignores foreign names", \() =>
+        listed = Archived::listed (Archived::listing (Archived::mixed ()))
+        expect (Drive::tickets listed, "load:latest")
+        expect (Archived::kept listed, "history/1699995000-2.json,history/1699990000-1.json")
+        rows = Archived::rows listed
+        expect (Doc::text (rows, "kind"), "rows")
+        expect (join (mapList (Doc::items (Doc::field (rows, "rows")), \row => Doc::text (row, "key"))) ",", "history/1699995000-2.json,history/1699990000-1.json")
+        expect (Shown::text (Doc::field (listGet (Doc::items (Doc::field (rows, "rows"))) 0 ?: JsonNull, "child"), 1), "Read-only snapshot")
+        expect (Doc::text (Shown::part (Archived::pane listed, 0), "title"), "Local snapshot history")
+        expect (Archived::reason listed, "Select a snapshot to read what it recorded."))
+
+    // [SECURITY-PRIVACY] [DESIGN-EVIDENCE]: a snapshot is read under the snapshot ticket and shown only once it validates.
+    test ("choosing a snapshot reads it and shows its validated report beside the list", \() =>
+        picked = Archived::picked (Archived::listed (Archived::listing (Archived::mixed ())))
+        expect (Drive::tickets picked, "snapshot")
+        expect (Doc::text (Assisted::request picked, "kind"), "store-read")
+        expect (Doc::text (Assisted::request picked, "name"), HistoryLit::kHistory16999950002)
+        expect (Doc::text (Doc::field (Drive::store picked, "archive"), "opened"), HistoryLit::kHistory16999950002)
+        expect (Doc::text (Archived::rows picked, "selected"), HistoryLit::kHistory16999950002)
+        shown = Archived::read (picked, TestLit::kFoundTrue, Reported::text ())
+        expect (contains (Drive::keys shown) "history", true)
+        sections = Archived::pane shown
+        expect (Shown::kinds sections, "section,section")
+        expect (Doc::text (Shown::part (sections, 0), "title"), "Startup")
+        expect (Doc::text (Shown::part (Shown::part (Shown::part (sections, 0), 0), 0), "text"), "1 entries")
+        expect (Doc::text (Shown::part (Shown::part (Shown::part (sections, 0), 0), 2), "label"), "Partial")
+        rows = Shown::part (Shown::part (sections, 0), 2)
+        observation = Doc::field (listGet (Doc::items (Doc::field (rows, "rows"))) 0 ?: JsonNull, "child")
+        expect (contains (Shown::text (observation, 0)) "agent", true)
+        expect (Doc::text (Shown::part (observation, 2), "label"), "Startup item in a hidden path")
+        expect (Doc::text (Shown::part (sections, 1), "title"), "macOS settings"))
+
+    // [SECURITY-PRIVACY] [SECURITY-VERIFICATION]: a snapshot that is gone, invalid or unreadable is reported and nothing from it is shown.
+    test ("a snapshot that is gone, invalid or unreadable is reported and none of it is shown", \() =>
+        picked = Archived::picked (Archived::listed (Archived::listing (Archived::mixed ())))
+        gone = Archived::read (picked, TestLit::kFoundFalse, "")
+        expect (Archived::reason gone, "This snapshot is no longer stored.")
+        expect (Doc::text (Doc::field (Drive::store gone, "archive"), "opened"), "")
+        expect (Doc::text (Doc::field (Drive::store gone, "archive"), "failure"), "This snapshot is no longer stored.")
+        invalid = Archived::read (picked, TestLit::kFoundTrue, "{\"schema\":2,\"created\":1,\"sections\":[]}")
+        expect (Archived::reason invalid, "Unsupported evidence schema")
+        garbled = Archived::read (picked, TestLit::kFoundTrue, "{not json")
+        expect (Archived::reason garbled, "The evidence file is not valid JSON")
+        denied = Drive::post (picked, Drive::failed ("snapshot", "The store could not be read"))
+        expect (Archived::reason denied, "The store could not be read")
+        expect (Drive::tickets denied, ""))
+
+    // [SECURITY-PRIVACY]: a finished scan saves its snapshot, lists the folder, and deletes past 30 snapshots or 30 days.
+    test ("a finished scan archives its snapshot and prunes past 30 snapshots or 30 days", \() =>
+        handle ui::Slices
+            fetch _ => ""
+        context = ui::Context(now = 20, offset = 0, platform = "macos", home = "/Users/test", arguments = [], hostDark = false)
+        finished = Scanning::advance (context, vigil::Restore::store (Drive::store (Archived::ready ())), [])
+        expect (join (mapList (finished.requests, \request => request.ticket)) ",", "save:latest,save:findings,save:history,scan:0:history")
+        expect (finished.stepStore.activity.busy, false)
+        // [SECURITY-COLLECTORS-COMPLETIONS]: answer the actual archived scan.
+        scanned = Mac::snapshot (Snap::launched (), "/usr/local/bin/good")
+        expect (Doc::text (Snap::slice (scanned, "scan"), "inflight"), "scan:1:history")
+        retained = Snap::done (scanned, "history", Archived::listing (Archived::crowded 31))
+        listed = retained.snapEnvelope
+        expect (Drive::tickets listed, "delete:history/1699990000-0.json,delete:history/1697000000-99.json")
+        expect (length (Doc::items (Doc::field (Doc::field (Drive::store listed, "archive"), "snapshots"))), 30)
+        expect (contains (Archived::kept listed) "history/1699990030-30.json", true)
+        expect (contains (Archived::kept listed) "history/1699990000-0.json", false)
+        stale = Snap::step (scanned, Drive::completed ("scan:7:history", Archived::listing (Archived::crowded 31)))
+        expect (Snap::tickets stale, ""))
+
+    // [SECURITY-PRIVACY]: exporting writes the report to a slice and asks for a save panel; the panel is the approval.
+    test ("export evidence writes the report and asks the host for a save panel", \() =>
+        first = Seeded::started ()
+        startup = Seeded::post (first, Drive::chose ("sidebar", 1, 0, "startup"))
+        toolbar = Doc::items (Doc::field (Drive::node (startup, TestLit::kInvestigation), "toolbar"))
+        exporting = listGet toolbar 1 ?: JsonNull
+        expect (Doc::text (exporting, "label"), "Export evidence")
+        expect (Doc::flag (exporting, "enabled"), true)
+        asked = Seeded::post (startup, Drive::tap (TestLit::kInvestigation, Drive::revision (startup, TestLit::kInvestigation), Doc::number (exporting, "event")))
+        expect (Drive::tickets asked, "export")
+        expect (Doc::text (Assisted::request asked, "kind"), "save-file")
+        expect (Doc::text (Assisted::request asked, "slice"), "out/export")
+        written = Reviewed::written (asked, "out/export")
+        expect (contains written "\"schema\":1", true)
+        expect (contains written "agent", true)
+        expect (Doc::text (Drive::route asked, "tab"), TestLit::kInvestigation))

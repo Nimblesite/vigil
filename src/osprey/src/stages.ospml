@@ -1,0 +1,147 @@
+// Implements [SECURITY-COLLECTORS] and [SECURITY-COLLECTORS-IDENTITY]: each
+// area's bounded collection steps, from request to collected section. Scopes
+// and limits are stated in each section's reason.
+namespace vigil
+
+import ui::Lists
+import ui::Pick
+
+(** Each area's bounded collection steps, from first request to collected section; scopes and limits are stated in each section's reason ([SECURITY-COLLECTORS]). *)
+module Stages
+    listing (paths, limit) = ui::ListDirectories(directories = paths, entryLimit = limit, listSlice = "work/listing")
+
+    run (executable, arguments, timeout) = ui::Run(executable = executable, arguments = arguments, timeout = timeout, outputLimit = 8000000, plist = false, runSlice = "work/run")
+
+    appRoots home = ["/Applications", "/System/Applications", "${home}/Applications"]
+
+    launchRoots home = ["${home}/Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons"]
+
+    cellars () = ["/opt/homebrew/Cellar", "/usr/local/Cellar"]
+
+    (** One local `lsof` snapshot of open IP sockets with numeric endpoints; nothing leaves the device ([SECURITY-COLLECTORS-NETWORK]). *)
+    export sockets () = run ("/usr/sbin/lsof", ["-nP", "-i", "-FpcfnPtT"], 15000)
+
+    (** The permissions area: macOS does not let one app read other apps' privacy grants, so it offers a guided review and is unsupported. *)
+    export permissions now = Section(area = Permissions, coverage = Unsupported, reason = "Guided review only; other apps’ actual grants and sensor use are not enumerated. Open System Settings → Privacy & Security.", records = Parse::permissions (), collected = now)
+
+    unsupported (area, reason, now) = Section(area = area, coverage = Unsupported, reason = reason, records = [], collected = now)
+
+    // The folder a person chose, or their home folder until they choose one.
+    inspected (context, store) = Pick::either (store.scan.folder == "", context.home, store.scan.folder)
+
+    // Without a home folder (an empty context) there is nothing to list, and the area fails visibly.
+    // Keeping this completing branch also sidesteps Osprey #288 on 7aa2f553.
+    files (context, store, writes) = match inspected (context, store)
+        "" => Scanning::complete (context, store, Flow::failed (Files, "No folder to inspect: the host reported no home folder.", context.now), writes)
+        folder => Flow::ask (store, "files", listing ([folder], 2000), writes)
+
+    (** The first step for `area`; areas without a collector complete at once. *)
+    export begin (context, store, area, writes) = match area
+        Apps => Flow::ask (store, "apps-roots", listing (appRoots context.home, 1000), writes)
+        Processes => Flow::ask (store, "ps", run ("/bin/ps", ["-axo", "pid=,ppid=,lstart=,comm="], 10000), writes)
+        Startup => Flow::ask (store, "launch-roots", listing (launchRoots context.home, 2000), writes)
+        Files => files (context, store, writes)
+        Protection => Flow::ask (store, "sip", run ("/usr/bin/csrutil", ["status"], 10000), writes)
+        Packages => Flow::ask (store, "cellars", listing (cellars (), 2000), writes)
+        Network => Flow::ask (store, "sockets", sockets (), writes)
+        Permissions => Scanning::complete (context, store, permissions context.now, writes)
+        Advisories => Scanning::complete (context, store, unsupported (Advisories, "No CISA KEV catalog has been downloaded or imported, so no installed version was matched against it.", context.now), writes)
+
+    readable : List<Listing> -> List<Listing>
+    readable listings = filterList (listings, \item => item.missing == false && item.listedError == "")
+
+    problems : List<Listing> -> List<string>
+    problems listings = listConcat (mapList (filterList (listings, \item => item.missing == false && item.listedError != ""), \item => "${item.listedPath}: ${item.listedError}")) (mapList (filterList (listings, \item => item.truncated), \item => "${item.listedPath}: entry limit reached. Review this directory directly; retry after reducing its entries."))
+
+    entries (listings, limit) = Lists::flatten (mapList (readable listings, \item => Lists::slice (item.entries, 0, limit)))
+
+    bundle : Entry -> bool
+    bundle item = item.link == false && Paths::extension item.entryPath == "app"
+
+    folder : Entry -> bool
+    folder item = item.link == false && item.directory && Paths::extension item.entryPath != "app"
+
+    withIssues : (Store, List<string>, List<string>) -> Store
+    withIssues (store, carry, found) =
+        scan = store.scan
+        store(scan = scan(carry = Lists::slice (listConcat scan.carry carry, 0, 10000), issues = listConcat scan.issues found))
+
+    appPlists (store, writes) = Flow::ask (store, "apps-plists", ui::ReadPropertyLists(plists = mapList (store.scan.carry, \path => "${path}/Contents/Info.plist"), plistKeys = ["CFBundleShortVersionString", "CFBundleIdentifier"], plistSuffixes = ["UsageDescription"], plistLimit = 1000000, plistSlice = "work/plists"), writes)
+
+    (** Gathers app bundles from the application folders, then lists one level of their subfolders when there are any. *)
+    export appRootsDone (store, listings) =
+        found = entries (listings, 1000)
+        nested = mapList (filterList (found, \item => folder item), \item => item.entryPath)
+        next = withIssues (store, mapList (filterList (found, \item => bundle item), \item => item.entryPath), problems listings)
+        Pick::either (length nested == 0, appPlists (next, []), Flow::ask (next, "apps-nested", listing (nested, 1000), []))
+
+    (** Gathers app bundles from the application subfolders, then reads their property lists. *)
+    export appNestedDone (store, listings) = appPlists (withIssues (store, mapList (filterList (entries (listings, 1000), \item => bundle item), \item => item.entryPath), problems listings), [])
+
+    appPath plist = Paths::parent (Paths::parent plist)
+
+    (** Completes the apps area from the bundles' property lists, naming any app it could not read. *)
+    export appsDone (context, store) =
+        reads = Results::plists (perform ui::Slices.fetch "work/plists")
+        records = mapList (filterList (reads, \item => item.readError == ""), \item => Parse::app (appPath item.readPath, item.content, item.suffixed, context.now))
+        failures = mapList (filterList (reads, \item => item.readError != ""), \item => "${appPath item.readPath}: ${item.readError}")
+        scope = "Readable standard application folders, two levels, at most 1,000 entries per folder and 10,000 apps total; symbolic links excluded. Inspect an app to validate its signature."
+        Scanning::complete (context, store, Flow::scoped (Apps, scope, listConcat store.scan.issues failures, Lists::sortBy (records, \(a, b) => a.heading < b.heading), context.now), [])
+
+    (** Completes the startup area from the launch property lists, naming any it could not read. *)
+    export launchDone (context, store) =
+        reads = Results::plists (perform ui::Slices.fetch "work/plists")
+        records = Lists::flatten (mapList (reads, \item => launchRecords (item, context.now)))
+        failures = listConcat store.scan.issues (Lists::flatten (mapList (reads, \item => launchFailures (item, context.now))))
+        Scanning::complete (context, store, Flow::scoped (Startup, "User and third-party launch plists only; modern login-item registrations and system daemons are outside this snapshot.", failures, records, context.now), [])
+
+    launchItem : (Read, int) -> Result<Evidence, string>
+    launchItem (item, now) = match item.readError
+        "" => Parse::launchItem (item.content, item.readPath, now)
+        problem => Error(message = problem)
+
+    // Collections cannot hold Result values yet, so records and failures are read separately.
+    launchRecords (item, now) = match launchItem (item, now)
+        Success record => [record]
+        Error _ => []
+
+    launchFailures (item, now) = match launchItem (item, now)
+        Success _ => []
+        Error problem => [problem]
+
+    (** Reads each launch property list found in the launch agent and daemon folders. *)
+    export launchRootsDone (store, listings) =
+        plists = mapList (filterList (entries (listings, 2000), \item => Paths::extension item.entryPath == "plist"), \item => item.entryPath)
+        next = withIssues (store, [], problems listings)
+        Flow::ask (next, "launch-plists", ui::ReadPropertyLists(plists = plists, plistKeys = ["Label", "Program", "ProgramArguments", "RunAtLoad"], plistSuffixes = [], plistLimit = 1000000, plistSlice = "work/plists"), [])
+
+    (** Hidden immediate entries of the chosen folder, from metadata only. *)
+    export hiddenFiles (context, store, listings) =
+        hidden = filterList (entries (listings, 2000), \item => item.hiddenEntry || startsWith item.entryName ".")
+        Flow::scoped (Files, "Immediate entries of ${inspected (context, store)}; limit 2,000. No traversal through subdirectories or symlinks.", problems listings, mapList (hidden, \item => Parse::hiddenEntry (item.entryPath, context.now)), context.now)
+
+    (** Lists each formula's kegs from the Cellar listings. A listing failure fails the package area, because a partial Cellar walk is not reported as complete. *)
+    export cellarsDone (context, store, listings) = match listGet (problems listings) 0
+        Success problem => Scanning::complete (context, store, Flow::failed (Packages, problem, context.now), [])
+        Error _ => Flow::ask (store, "kegs", listing (mapList (entries (listings, 2000), \item => item.entryPath), 100), [])
+
+    (** Reads each keg's install receipt. A listing failure fails the package area. *)
+    export kegsDone : (ui::Context, Store, List<Listing>) -> ui::Step<Store>
+    kegsDone (context, store, listings) = match listGet (problems listings) 0
+        Success problem => Scanning::complete (context, store, Flow::failed (Packages, problem, context.now), [])
+        Error _ => Flow::ask (store, "receipts", ui::ReadTexts(texts = mapList (entries (listings, 100), \item => "${item.entryPath}/INSTALL_RECEIPT.json"), textLimit = 1000000, textSlice = "work/texts"), [])
+
+    receipt : (Read, int) -> Evidence
+    receipt (item, now) =
+        keg = Paths::parent item.readPath
+        match item.readError
+            "" => match Parse::receipt (jsonText item.content ?: "", keg, now)
+                Success record => record
+                Error problem => Parse::unreadableReceipt (keg, problem, now)
+            problem => Parse::unreadableReceipt (keg, problem, now)
+
+    (** Completes the package area from the install receipts; a receipt that cannot be read still lists its package from the Cellar folder. *)
+    export receiptsDone (context, store) =
+        records = mapList (Results::texts (perform ui::Slices.fetch "work/texts"), \item => receipt (item, context.now))
+        Scanning::complete (context, store, Flow::scoped (Packages, "Standard Homebrew Cellar locations only. Custom prefixes, casks, outdated/disabled status and vulnerability matching are not covered.", [], records, context.now), [])
+

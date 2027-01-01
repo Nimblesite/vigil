@@ -1,0 +1,216 @@
+// Implements [SECURITY-PRIVACY], [SECURITY-COLLECTORS-FILES], [AGENT-PRIVACY]
+// and [DESIGN-EVIDENCE]: loading saved evidence, review decisions, file
+// fingerprints, archived snapshots, the optional assistant and report import.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import ui::Requests
+import ui::Runtime
+
+(** The launch chain: saved findings, baselines, history and the latest snapshot load in turn, then collection starts. *)
+module Launch
+    (** Store file name for recorded file-integrity baselines. *)
+    export baselinesFile = "baselines.json"
+
+    read (name, slice, ticket) = Requests::ask (ticket, ui::StoreRead(readName = name, readLimit = 8000000, readSlice = slice))
+
+    (** Saved findings, baselines, the archive list and the latest snapshot load in turn, then collection starts. The design studio shows demonstration data only, so it reads and collects nothing ([DESIGN-SYSTEM]). *)
+    export init context =
+        store = Initial::store context
+        ui::Step(stepStore = store, requests = Pick::either (store.route.studio, [], [read ("findings.json", "saved/findings", "load:findings")]), writes = [])
+
+    next (store, request) = Runtime::asking (store, [request])
+
+    // [SECURITY-EVIDENCE-STORED-RECOVERY] Each failed stage identifies its recovery target.
+    problem (store, target, outcome) = match outcome
+        Error reason => Flow::alert (store, "Saved evidence could not be loaded: ${target}: ${reason}. Reopen Vigil to retry the read and check access to ${target}.")
+        Success _ => store
+
+    found outcome = match outcome
+        Success result => Results::found result
+        Error reason => Error(message = reason)
+
+    findings (context, store, outcome) =
+        kept = match found outcome
+            Error reason => findingsProblem (store, reason)
+            Success present => match present
+                false => acceptedFindings (store, store.review.findings)
+                true => savedFindings (context, store)
+        next (kept, read (baselinesFile, "saved/baselines", "load:baselines"))
+
+    // [SECURITY-EVIDENCE-STORED-FINDINGS-RECOVERY] A read failure must name its recovery target.
+    findingsProblem (store, reason) =
+        review = store.review
+        message = SavedFindings::recovery reason
+        Flow::alert (store(review = review(findingsReady = false, findingsProblem = message)), message)
+
+    acceptedFindings (store, findings) =
+        review = store.review
+        store(review = review(findings = findings, findingsReady = true, findingsProblem = ""))
+
+    savedFindings (context, store) = match SavedFindings::read (perform ui::Slices.fetch "saved/findings")
+        Error reason => findingsProblem (store, reason)
+        Success loaded => acceptedFindings (store, Findings::retained (loaded, context.now))
+
+    baselines (store, outcome) =
+        kept = match found outcome
+            Error reason => problem (store, baselinesFile, Error(message = reason))
+            Success present => match present
+                true => savedBaselines store
+                false => store
+        next (kept, Requests::ask ("load:history", ui::StoreList(folder = History::folder)))
+
+    savedBaselines store = match SavedBaselines::read (perform ui::Slices.fetch "saved/baselines")
+        Error reason => problem (store, baselinesFile, Error(message = reason))
+        Success loaded =>
+            prints = store.prints
+            store(prints = prints(baselines = loaded))
+
+    history (store, outcome) =
+        archive = store.archive
+        kept = match outcome
+            Success result => store(archive = archive(snapshots = History::entries (Doc::texts (result, "names"))))
+            Error _ => problem (store, "history folder", outcome)
+        next (kept, read ("latest.json", "saved/latest", "load:latest"))
+
+    stale doc = mapList (Reports::sections doc, \item => Requests::write (Flow::section (Areas::key item.area), Codec::sectionText (History::stale item)))
+
+    latest (context, store, outcome) = match found outcome
+        Error reason => collect (context, problem (store, "latest.json", Error(message = reason)), [])
+        Success present => match present
+            false => collect (context, store, [])
+            true => match Reports::read (perform ui::Slices.fetch "saved/latest")
+                Success doc => collect (context, store, stale doc)
+                Error reason => collect (context, problem (store, "latest.json", Error(message = reason)), [])
+
+    // The Mac collects at launch; iOS cannot observe other apps and only reviews imports.
+    collect (context, store, writes) = match context.platform
+        "macos" =>
+            started = Scanning::start (context, store, writes)
+            // [SECURITY-EVIDENCE-STORED-FINDINGS] A fresh scan cannot repair a failed history load.
+            started(stepStore = foldList (store.activity.alerts, started.stepStore, \(kept, message) => Flow::alert (kept, message)))
+        _ => ui::Step(stepStore = store, requests = [], writes = writes)
+
+    (** Continues the launch chain with a loaded stage: saved findings, baselines, snapshot history, then the latest snapshot. *)
+    export loaded : (ui::Context, Store, string, Result<Json, string>) -> ui::Step<Store>
+    loaded (context, store, stage, outcome) = match stage
+        "findings" => findings (context, store, outcome)
+        "baselines" => baselines (store, outcome)
+        "history" => history (store, outcome)
+        _ => latest (context, store, outcome)
+
+(** Review decisions on the chosen finding, saved once applied. *)
+module Reviews
+    replace : (List<Finding>, Finding) -> List<Finding>
+    replace (findings, updated) = mapList (findings, \item => Pick::either (item.findingId == updated.findingId, updated, item))
+
+    saved (store, findings) =
+        review = store.review
+        SavedFindings::persist (store(review = review(findings = findings)), findings)
+
+    (** A review decision on the chosen finding; suppression lasts 7 days and needs a reason. *)
+    export decide : (ui::Context, Store, Status) -> ui::Step<Store>
+    decide (context, store, status) = match store.review.findingsReady
+        false => SavedFindings::persist (store, store.review.findings)
+        true => accepted (context, store, status)
+
+    accepted (context, store, status) = match Lists::find (store.review.findings, \item => item.findingId == store.review.chosenFinding)
+        Error _ => Runtime::step store
+        Success finding => match Findings::transition (finding, status, store.review.reviewNote, satAdd context.now (Time::days 7), context.now)
+            Error problem => Runtime::step (Flow::alert (store, problem))
+            Success updated => saved (store, replace (store.review.findings, updated))
+
+(** File integrity: choosing a file, hashing it and recording baselines. *)
+module Fingerprints
+    (** Asks the host to choose a file to fingerprint, clearing the last observation. *)
+    export choose store =
+        prints = store.prints
+        ui::Step(stepStore = store(prints = prints(printBusy = true, observedPrint = [], comparedPrint = [], printMessage = "Choose a file for a new SHA-256 comparison.")), requests = [Requests::ask ("print-choose", ui::ChooseFile(types = [], chosenLimit = 0, chosenSlice = ""))], writes = [])
+
+    idle (store, message) =
+        prints = store.prints
+        store(prints = prints(printBusy = false, printMessage = message))
+
+    chosen (store, outcome) = match outcome
+        Error problem => Runtime::step (idle (store, problem))
+        Success result => match Results::cancelled result
+            true => Runtime::step (idle (store, "File selection cancelled. Choose a file to compare."))
+            false => reading (store, result)
+
+    reading (store, result) =
+        prints = store.prints
+        Runtime::asking (store(prints = prints(printMessage = "Calculating SHA-256…")), [Requests::ask ("print", ui::Fingerprint(file = Results::chosen result, fileLimit = Integrity::limit))])
+
+    hashed (context, store, outcome) = match outcome
+        Error problem => Runtime::step (idle (store, problem))
+        Success result =>
+            observed = Integrity::fingerprint (result, context.now)
+            prior = Integrity::baselineFor (store.prints.baselines, observed)
+            ready = idle (store, Integrity::compare (prior, observed))
+            prints = ready.prints
+            // `listAppend`, not `[observed]`: a record update with a list literal of records segfaults (Osprey #293).
+            Runtime::step (ready(prints = prints(observedPrint = listAppend [] observed, comparedPrint = prior)))
+
+    (** Records the observed fingerprint as a local comparison point. *)
+    export record store = match listGet store.prints.observedPrint 0
+        Error _ => Runtime::step store
+        Success observed => match Integrity::record (store.prints.baselines, observed)
+            Error problem => Runtime::step (idle (store, problem))
+            Success kept => recorded (store, kept)
+
+    recorded (store, kept) =
+        ready = idle (store, "Baseline recorded locally. This is a comparison point, not a certificate of safety.")
+        prints = ready.prints
+        ui::Step(stepStore = ready(prints = prints(baselines = kept)), requests = [Requests::ask ("save:baselines", ui::StoreWrite(writeName = Launch::baselinesFile, writeSlice = "out/baselines"))], writes = [Requests::write ("out/baselines", Doc::write (Codec::baselines kept))])
+
+    (** Continues fingerprinting: a chosen file is hashed, and a hash becomes the observed fingerprint compared against its baseline. *)
+    export completed (context, store, stage, outcome) = match stage
+        "print-choose" => chosen (store, outcome)
+        _ => hashed (context, store, outcome)
+
+(** Opening an archived snapshot, validated before anything is shown. *)
+module Snapshots
+    (** Opens an archived snapshot; it is validated before anything is shown. *)
+    export open (store, name) =
+        archive = store.archive
+        focus = store.focus
+        ui::Step(stepStore = store(focus = focus(picked = ""), archive = archive(openedSnapshot = name, archiveFailure = "")), requests = [Requests::ask ("snapshot", ui::StoreRead(readName = name, readLimit = 8000000, readSlice = "work/snapshot"))], writes = [])
+
+    failed (store, reason) =
+        archive = store.archive
+        Runtime::step (store(archive = archive(archiveFailure = reason, openedSnapshot = "")))
+
+    (** Shows a stored snapshot once the host has read it; a snapshot that is no longer stored, or fails validation, is reported. *)
+    export opened (store, outcome) = match outcome
+        Error reason => failed (store, reason)
+        Success result => match Results::found result
+            Error reason => failed (store, reason)
+            Success present => match present
+                false => failed (store, "This snapshot is no longer stored.")
+                true => match Reports::read (perform ui::Slices.fetch "work/snapshot")
+                    Error reason => failed (store, reason)
+                    Success doc => ui::Step(stepStore = store, requests = [], writes = [Requests::write ("history/open", Doc::write doc)])
+
+(** Importing a report exported from a Mac, for review on the iPhone ([PLATFORM-IOS]). *)
+module Imports
+    (** Asks the host to choose a report exported from a Mac, at most 8 MB, held under `work/import`. *)
+    export choose store = ui::Step(stepStore = store, requests = [Requests::ask ("import", ui::ChooseFile(types = ["json"], chosenLimit = 8000000, chosenSlice = "work/import"))], writes = [])
+
+    failed (store, reason) =
+        phone = store.phone
+        Runtime::step (store(phone = phone(importFailure = reason)))
+
+    (** A Mac evidence report chosen on iPhone, validated before review. *)
+    export imported (store, outcome) = match outcome
+        Error reason => failed (store, reason)
+        Success result => match Results::cancelled result
+            true => Runtime::step store
+            false => accepted (store, Reports::read (perform ui::Slices.fetch "work/import"))
+
+    accepted (store, read) = match read
+        Error reason => failed (store, reason)
+        Success doc =>
+            phone = store.phone
+            ui::Step(stepStore = store(phone = phone(importFailure = "", importPick = "")), requests = [], writes = [Requests::write ("imported", Doc::write doc)])

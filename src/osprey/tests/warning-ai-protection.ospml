@@ -1,0 +1,39 @@
+// [AGENT-HANDOFF] [SECURITY-ATTENTION-ADVICE]: a useful handoff identifies the actual protection check.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+
+(** Real warning controls with synthetic protection observations; no AI client is launched. *)
+module WarningAIProtection
+    opened name =
+        original = Flags::record ("private-protection-identifier", vigil::ProtectionDisabled)
+        record = original(heading = name, path = "/private/secret/path", summary = "secret-command-token", facts = Facts::set (original.facts, "disabled", "true"))
+        WarningAIRun::expanded (WarningAIRun::opened (vigil::Protection, record))
+
+    check (name, expected, claude) =
+        first = opened name
+        label = match claude
+            true => "Open Claude Code with this context"
+            false => "Open Codex with this context"
+        event = Snap::eventOf (first, "attention", "label", label)
+        expect (event >= 0, true)
+        asked = Snap::tapped (first, "attention", event)
+        expect (Snap::tickets asked, "warning-ai:open")
+        text = Doc::text (Doc::field (Snap::request asked, "arguments"), "text")
+        expect (contains text expected, true)
+        expect (contains (Doc::write (Snap::rendered (first, "attention"))) (jsonQuote text ?: "missing preview"), true)
+        forEachList ["private-protection-identifier", "/private/secret/path", "secret-command-token"] (\secret => expect (contains text secret, false))
+        done = Snap::step (asked, Drive::completed ("warning-ai:open", "{\"opened\":true}"))
+        expect (Doc::write (Snap::slice (done, "review")), Doc::write (Snap::slice (first, "review")))
+        expect (length (Snap::findings done), 1)
+        expect (Snap::tickets done, "")
+
+    (** Both clients receive the precise safe recovery advice for all delivered protection checks. *)
+    export run () = forEachList [false, true] (\claude =>
+        check (vigil::Protections::integrity, "csrutil enable", claude)
+        check (vigil::Protections::sealed, "csrutil authenticated-root enable", claude)
+        check (vigil::Protections::gatekeeper, "App Store & Known Developers", claude))
+
+warningAIProtectionSuite () =
+    test ("warning AI handoff keeps specific SIP, sealed-volume and Gatekeeper recovery context for both clients", \() => WarningAIProtection::run ())

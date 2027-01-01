@@ -1,0 +1,117 @@
+// [SECURITY-PACKAGES-SOURCES-NVD]: source observations and platform applicability are separate.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** Reviewed formula identities and actual NVD page receipts, never an all-source clearance. *)
+module PackageNvdData
+    // Published codegen requires concrete higher-order record boundaries; inferred shapes passed analysis but failed code generation.
+    prefix = "package.nvd."
+
+    (** A fact belonging to the independent package NVD check. *)
+    export field : (string, string) -> Fact
+    field (key, value) = Facts::fact ("${prefix}${key}", value)
+
+    (** Attach observed fields without discarding other sources' evidence. *)
+    export with : (Evidence, List<Fact>) -> Evidence
+    with (record, entries) = record(facts = Facts::include (record.facts, entries))
+
+    (** Read one package NVD receipt field. *)
+    export value : (Evidence, string) -> string
+    value (record, key) = Facts::get (record.facts, "${prefix}${key}")
+
+    // [SECURITY-PACKAGES-SOURCES-NVD-OPENSSL]: literal reviewed formula/product identities.
+    // https://nvd.nist.gov/vuln/detail/CVE-2026-84784 identifies openssl:openssl.
+    product record = match record.heading
+        "zlib" => "zlib:zlib"
+        "openssl@3" => Pick::either (startsWith (Facts::get (record.facts, "version")) "3." && length (split (Facts::get (record.facts, "version")) "." ?: []) == 3, "openssl:openssl", "")
+        _ => ""
+
+    // https://nvd.nist.gov/vuln/detail/CVE-2022-37434 identifies zlib:zlib.
+    (** A reviewed upstream identity; a Homebrew revision is not guessed to be an upstream version. *)
+    export target : Evidence -> Result<string, string>
+    target record = match product record != "" && Facts::get (record.facts, "tap") == "homebrew/core" && Nvd::comparable (Facts::get (record.facts, "version"))
+        true => Success(value = "cpe:2.3:a:${product record}:${Facts::get (record.facts, "version")}:*:*:*:*:macos:*:*")
+        false => Error(message = "No reviewed NVD identity for this exact formula/version; retain reported advisories and review the vendor's build guidance")
+
+    (** Whether independent discovery has a reviewed identity to query. *)
+    export candidate : Evidence -> bool
+    candidate record = (target record ?: "") != ""
+
+    (** Recheck the pinned receipt before each request and response, including pacing delays. *)
+    export current : (Evidence, int) -> bool
+    current (record, now) = candidate record && ObservationAge::current (record, now) && value (record, "identity") == record.evidenceId && value (record, "version") == Facts::get (record.facts, "version") && value (record, "observed") == Facts::get (record.facts, "version.observedAt") && value (record, "cpe") == (target record ?: "")
+
+    (** Receipt recovery requires a new collection and an explicitly approved source check. *)
+    export expired (record, now) = failed (record, "Package receipt identity or observation time changed/expired; refresh receipts and approve the check again.", now)
+
+    (** Current identity and an ordered, executed request are prerequisites to accepting a page. *)
+    export requested (record, now) =
+        stamp = parseInt (value (record, "requestedAt")) ?: 0
+        current (record, now) && stamp > 0 && stamp <= now && stamp >= (parseInt (Facts::get (record.facts, "version.observedAt")) ?: 0) && value (record, "query") == Nvd::address (value (record, "cpe"), 0)
+
+    (** Invalidate prior NVD receipts before an approved run, including previously successful ones. *)
+    export fresh : Evidence -> Evidence
+    fresh record =
+        cleared = record(facts = filterList (record.facts, \item => startsWith item.factKey prefix == false))
+        problem = match target record
+            Success _ => ""
+            Error issue => issue
+        with (cleared, [field ("result", Pick::either (candidate record, "pending", "unmapped")), field ("problem", problem)])
+
+    parts text = Pick::either (text == "", [], split text ", " ?: [])
+
+    joined (old, added) = join (foldList (added, parts old, \(items, item) => Pick::either (Lists::any (items, \known => known == item), items, listAppend items item))) ", "
+
+    matched (record, assessment) = filterList (assessment.assessmentMatches, \cve => Lists::any (parts (Facts::get (record.facts, "package.patched")), \id => id == Doc::text (cve, "id")) == false)
+
+    patchUnknowns (record, assessment) = mapList (filterList (assessment.assessmentMatches, \cve => Lists::any (parts (Facts::get (record.facts, "package.patched")), \id => id == Doc::text (cve, "id"))), \cve => Doc::text (cve, "id"))
+
+    result (matches, unknowns, more) = Pick::either (matches != "", "affected", Pick::either (more, "pending", Pick::either (unknowns != "", "unassessed", "no-match")))
+
+    // [SECURITY-CHECK-PROVENANCE]: independent discoveries need visible IDs and an advisory link.
+    reported : (Evidence, string) -> Evidence
+    reported (record, matches) = match matches
+        "" => record
+        _ =>
+            source = Facts::get (record.facts, "package.source")
+            address = Pick::either (source == "", "https://nvd.nist.gov/vuln/detail/${listGet (parts matches) 0 ?: ""}", source)
+            facts = Facts::include (record.facts, [Facts::fact ("package.check", "affected"), Facts::fact ("package.cves", joined (Facts::get (record.facts, "package.cves"), parts matches)), Facts::fact ("package.source", address)])
+            record(facts = facts, summary = "Installed ${Facts::get (record.facts, "version")}. NIST NVD reports ${matches}. Review local patches and build conditions.")
+
+    gathered (record, doc, next, more, now) =
+        environment = CpeContext(contextOs = value (record, "os"), contextNames = [])
+        assessment = Nvd::assessment (doc, value (record, "cpe"), environment)
+        matches = joined (value (record, "cves"), mapList (matched (record, assessment), \cve => Doc::text (cve, "id")))
+        unknowns = joined (value (record, "unresolved"), listConcat assessment.assessmentUnknowns (patchUnknowns (record, assessment)))
+        observed = with (record, [field ("cves", matches), field ("unresolved", unknowns), field ("next", toString next), field ("more", toString more), field ("timestamp", Doc::text (doc, "timestamp")), field ("checkedAt", toString now), field ("result", result (matches, unknowns, more))])
+        positive = reported (observed, matches)
+        source = Parse::before (positive.source, "; NIST NVD")
+        positive(observed = now, source = "${source}; NIST NVD CVE API 2.0")
+
+    (** An operational failure preserves earlier positively evaluated CVEs and cannot clear a warning. *)
+    export failed : (Evidence, string, int) -> Evidence
+    failed (record, problem, now) =
+        kept = with (record, [field ("problem", problem), field ("more", "false"), field ("checkedAt", toString now), field ("result", Pick::either (value (record, "cves") != "", "affected", "failed"))])
+        kept(observed = now)
+
+    (** Validate page ordering/bounds before evaluating any affected configurations. *)
+    export paged : (Evidence, Json, int) -> Evidence
+    paged (record, doc, now) =
+        next = satAdd (Doc::number (doc, "startIndex")) (Doc::number (doc, "resultsPerPage"))
+        more = next < Doc::number (doc, "totalResults")
+        ordered = Doc::number (doc, "startIndex") == (parseInt (value (record, "next")) ?: 0) && (more == false || Doc::number (doc, "resultsPerPage") > 0)
+        match ordered
+            false => failed (record, "NVD returned an unexpected package page; retry the check", now)
+            true =>
+                found = gathered (record, doc, next, more, now)
+                Pick::either (more && next >= Nvd::candidates, failed (found, "NVD candidate limit reached; applicability remains incomplete", now), found)
+
+    (** Actual request/identity/environment receipts authorize correlation; OSV aliases alone never do. *)
+    export checked : Evidence -> bool
+    checked record =
+        cpe = target record ?: ""
+        observed = parseInt (value (record, "checkedAt")) ?: 0
+        cpe != "" && value (record, "cpe") == cpe && value (record, "identity") == record.evidenceId && value (record, "version") == Facts::get (record.facts, "version") && value (record, "query") == Nvd::address (cpe, 0) && value (record, "database") == Verdicts::database && value (record, "os.source") == "/usr/bin/sw_vers -productVersion" && Nvd::comparable (value (record, "os.version")) && value (record, "os") == "cpe:2.3:o:apple:macos:${value (record, "os.version")}:*:*:*:*:*:*:*" && observed > 0 && observed <= record.observed && Lists::any (["affected", "no-match"], \kind => value (record, "result") == kind)

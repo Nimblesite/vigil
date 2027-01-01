@@ -1,0 +1,32 @@
+// [UI-EFFECTS-NATIVE-DISPATCH]: assertions belong to Osprey, not the C host.
+namespace nativeproof
+
+import ui::Doc
+import ui::Lists
+import vigil::Codec
+import vigil::Coverages
+
+(** Locate the actual protection section written by native dispatch. *)
+section envelope =
+    found = Lists::find (Doc::items (Doc::field (envelope, "slices")), \item => Doc::text (item, "key") == "section/protection")
+    Codec::held (Doc::text (found ?: JsonNull, "text"))
+
+(** Assert the actual ABI response against Osprey's expected scope. *)
+verify item =
+    actual = Doc::field (item, "envelope")
+    saved = Doc::parse (Doc::text (actual, "state"))
+    expect (Doc::number (Doc::field (Doc::field (saved, "store"), "activity"), "differences"), 0)
+    expect (join (Doc::texts (actual, "diagnostics")) ";", "")
+    match section actual
+        Error problem => expect (problem, "Protection section required")
+        Success observed =>
+            expect (Coverages::key observed.coverage, Doc::text (item, "expected"))
+            expect (length observed.records, 3)
+    expect (contains (Doc::write (Doc::field (actual, "requests"))) "\"kind\":\"http\"", false)
+    expect (contains (Doc::write (Doc::field (actual, "patches"))) "does not establish safety", true)
+
+actual = Doc::parse (input ())
+
+test ("native dispatch preserves complete and partial protection evidence without invented removals", \() =>
+    expect (length (Doc::items actual), 2)
+    forEachList (Doc::items actual) verify)

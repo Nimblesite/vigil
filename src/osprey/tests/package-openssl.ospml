@@ -1,0 +1,74 @@
+// [SECURITY-PACKAGES-SOURCES-NVD-OPENSSL]: independent discovery through real package controls.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+
+module PackageOpensslLit
+    export kPackageNvdOs = "package-nvd-os"
+
+(** Synthetic kegs exercise the production collector, approval, requests and inspection. *)
+module OpenSSLRun
+    identifier = "CVE-2026-84784"
+
+    started versions =
+        collected = PackageMatch::formula (Snap::launched (), "openssl@3", versions)
+        asked = PackageRun::asked collected
+        expect (contains (Snap::tickets asked) "package-check", true)
+        PackageRun::ran (asked, 0, SourceComponent::empty (), "")
+
+    queried paced =
+        expect (contains (Snap::tickets paced) "package-nvd-pace", true)
+        expect (Doc::text (Snap::request paced, "executable"), "/bin/sleep")
+        asked = PackageNvdProof::command (paced, "package-nvd-pace", "")
+        expect (contains (Snap::tickets asked) "package-nvd-page", true)
+        expect (Doc::text (Snap::request asked, "url"), "https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:a:openssl:openssl&noRejected&resultsPerPage=200&startIndex=0")
+        expect (Doc::text (Snap::request asked, "method"), "GET")
+        expect (Doc::number (Snap::request asked, "timeout"), 60000)
+        asked
+
+    // OpenSSL's published CNA range is >= 3.6.0 and < 3.6.5.
+    // https://openssl-library.org/news/secjson/cve-2026-84784.json
+    page () =
+        entry = NvdPage::entry ("cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*", "true", ",\"versionStartIncluding\":\"3.6.0\",\"versionEndExcluding\":\"3.6.5\"")
+        cve = NvdPage::cve (identifier, "LOW", "", [NvdPage::config ("OR", [NvdPage::node ("OR", "false", [entry])])])
+        PackageNvdProof::page (1, [cve])
+
+    (** Compare affected and fixed versions, retain ambiguous revisions and inspect the exact source. *)
+    export detection () =
+        started = started ["3.6.3", "3.6.5", "3.6.3_1"]
+        expect (contains (Snap::tickets started) PackageOpensslLit::kPackageNvdOs, true)
+        first = queried (PackageNvdProof::command (started, PackageOpensslLit::kPackageNvdOs, "26.0.0"))
+        second = queried (PackageNvdProof::reply (first, page ()))
+        done = PackageNvdProof::finished (second, page ())
+        affected = Snap::record (done, vigil::Packages, 0)
+        fixed = Snap::record (done, vigil::Packages, 1)
+        ambiguous = Snap::record (done, vigil::Packages, 2)
+        expect (Facts::get (affected.facts, "package.nvd.cves"), identifier)
+        expect (Facts::get (fixed.facts, "package.nvd.cves"), "")
+        expect (Facts::get (fixed.facts, "package.nvd.result"), "no-match")
+        expect (Facts::get (ambiguous.facts, "package.nvd.result"), "unmapped")
+        expect (Facts::get (ambiguous.facts, "package.nvd.query"), "")
+        expect (Snap::busy done, false)
+        expect (Snap::summary (done, vigil::Packages), "partial:3")
+        text = PackageNvdProof::inspected done
+        forEachList [identifier, "NIST NVD CVE API 2.0", "openssl:openssl:3.6.3", "NVD request", "NVD check completed"] (\part => expect (contains text part, true))
+
+    (** A source match must be visible on its warning row and cite the actual advisory. *)
+    export highlight () =
+        first = queried (PackageNvdProof::command (started ["3.6.3"], PackageOpensslLit::kPackageNvdOs, "26.0.0"))
+        done = PackageNvdProof::finished (first, page ())
+        record = Snap::record (done, vigil::Packages, 0)
+        expect (record.rule == vigil::PackageVulnerability, true)
+        expect (contains record.summary identifier, true)
+        expect (Facts::get (record.facts, "package.source"), "https://nvd.nist.gov/vuln/detail/${identifier}")
+        expect (Facts::get (record.facts, "rule.source"), "https://nvd.nist.gov/vuln/detail/${identifier}")
+        expect (contains (Doc::write (Snap::rendered (done, TestLit::kObservationInventory))) identifier, true)
+        expect (contains (PackageNvdProof::inspected done) "https://nvd.nist.gov/vuln/detail/${identifier}", true)
+
+packageOpenSSLHighlightSuite () =
+    test ("an independently discovered CVE is highlighted on the warning row with its actual advisory source", \() => OpenSSLRun::highlight ())
+
+packageOpenSSLSuite () =
+    packageOpenSSLHighlightSuite ()
+    test ("OpenSSL package discovery distinguishes an affected version, its CVE fix and an unverified revision", \() => OpenSSLRun::detection ())

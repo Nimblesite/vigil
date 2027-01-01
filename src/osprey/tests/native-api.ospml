@@ -1,0 +1,89 @@
+// [UI-EVENTS-NATIVE-MIGRATION]: unsupported input cannot disappear as success.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Acts
+import vigil::Initial
+import vigil::Library
+import vigil::Slices
+import vigil::Update
+import vigil::Workspace
+
+(** Verify explicit refusal leaves all unrelated store slices and effects intact. *)
+module NativeApi
+    (** Synthetic host context; no device information is collected. *)
+    export context () = ui::Context(now = 1700000000, offset = 0, platform = "macos", home = "/fixture", arguments = [], hostDark = false)
+
+    delivered (prior, message) =
+        handle ui::Slices
+            fetch _ => ""
+        Update::update (context (), prior, message)
+
+    (** Every refusal preserves all non-alert state and produces no effects. *)
+    export refused (message, expected) =
+        initial = Initial::store (context ())
+        activity = initial.activity
+        prior = initial(activity = activity(busy = true, progress = "Existing security check", alerts = ["Existing warning"]))
+        step = delivered (prior, message)
+        expect (join step.stepStore.activity.alerts "|", "Existing warning|${expected}")
+        expect (length step.requests, 0)
+        expect (length step.writes, 0)
+        changed = step.stepStore
+        after = changed.activity
+        cleared = changed(activity = after(alerts = prior.activity.alerts))
+        expect (Doc::write (Slices::save cleared), Doc::write (Slices::save prior))
+
+nativeApiSuite () =
+    test ("native API frame refusal is visible through dispatch and navigation still works", \() =>
+        first = Drive::started "macos"
+        refused = Drive::post (first, "{\"kind\":\"frame\",\"now\":1700000001,\"elapsed\":0.016}")
+        expect (Doc::text (Drive::node (refused, "alert"), "message"), "This screen does not accept display-frame input.")
+        expect (Doc::flag (Drive::node (refused, "alert"), "visible"), true)
+        expect (Drive::tickets refused, "")
+        expect (Doc::text (Drive::route refused, "tab"), "attention")
+        opened = Drive::post (refused, Drive::chose ("sidebar", Drive::revision (first, "sidebar"), 0, "review"))
+        expect (Doc::text (Drive::route opened, "tab"), "review")
+        dismissed = Drive::post (opened, Drive::tap ("alert", Drive::revision (refused, "alert"), 0))
+        expect (Doc::flag (Drive::node (dismissed, "alert"), "visible"), false)
+        expect (Drive::tickets dismissed, ""))
+    test ("native API board and scene messages refuse visibly without mutating evidence", \() =>
+        action = Acts::collect vigil::DismissAlert
+        NativeApi::refused (ui::Stroked(stroker = action, stroked = ui::Stroke(strokePoints = [], strokeWidth = 1, strokeAt = 0)), "This screen does not accept drawing input.")
+        NativeApi::refused (ui::Lassoed(lassoer = action, lassoed = [1]), "This screen does not accept lasso input.")
+        NativeApi::refused (ui::Frame(elapsed = 0.016), "This screen does not accept display-frame input.")
+        NativeApi::refused (ui::Controlled(control = action, sceneEvent = ui::Key(keyName = "Enter", keyDown = true)), "This screen does not accept scene input."))
+    test ("native API envelope rejects malformed event kinds and wrong control value kinds", \() =>
+        first = Drive::started "macos"
+        phased = Drive::post (first, "{\"kind\":\"lifecycle\",\"phase\":\"active\",\"now\":1700000001}")
+        expect (length (Doc::texts (phased, "diagnostics")), 0)
+        expect (Drive::tickets phased, "")
+        unknown = Drive::post (phased, "{\"kind\":\"bogus\",\"now\":1700000002}")
+        expect (contains (join (Doc::texts (unknown, "diagnostics")) ";") "Unknown event kind bogus", true)
+        badChoice = Drive::post (phased, "{\"kind\":\"ui\",\"region\":\"sidebar\",\"revision\":${Drive::revision (first, "sidebar")},\"ordinal\":0,\"value\":42,\"now\":1700000003}")
+        expect (contains (join (Doc::texts (badChoice, "diagnostics")) ";") "wrong kind for a choice control", true)
+        studio = Snap::openWith (Drive::launch ("macos", 0, "[\"--studio\"]"), [], vigil::Regions::render)
+        libRev = Snap::revision (studio, "library")
+        toggleOrd = Snap::eventOf (studio, "library", "label", "Notify me when collection becomes unavailable")
+        badToggle = Drive::post (studio.snapEnvelope, "{\"kind\":\"ui\",\"region\":\"library\",\"revision\":${libRev},\"ordinal\":${toggleOrd},\"value\":\"yes\",\"now\":1700000004}")
+        expect (contains (join (Doc::texts (badToggle, "diagnostics")) ";") "wrong kind for a toggle control", true)
+        noteOrd = Snap::eventOf (studio, "library", "prompt", "Investigation note")
+        badText = Drive::post (studio.snapEnvelope, "{\"kind\":\"ui\",\"region\":\"library\",\"revision\":${libRev},\"ordinal\":${noteOrd},\"value\":99,\"now\":1700000005}")
+        expect (contains (join (Doc::texts (badText, "diagnostics")) ";") "wrong kind for a text control", true)
+        covOrd = Snap::eventOf (studio, "library", "label", "Preview coverage")
+        pickedCov = Snap::chose (studio, "library", covOrd, "denied")
+        expect (Doc::text (Snap::slice (pickedCov, "demo"), "coverage"), "denied")
+        toggled = Snap::step (pickedCov, Drive::turned ("library", Snap::revision (pickedCov, "library"), toggleOrd, true))
+        expect (Doc::flag (Snap::slice (toggled, "demo"), "alerts"), true)
+        clearedPick = Snap::chose (toggled, "library", 0, "none")
+        expect (contains (Doc::write (Snap::rendered (clearedPick, "library"))) "Select a finding to inspect its evidence", true)
+        expect (Library::contrast ("missing-token", "canvas", false) == 0.0, true)
+        expect (Library::contrast ("primary", "missing-surface", false) == 0.0, true))
+    test ("native API settings request and unsupported recovery guidance stay honest", \() =>
+        perms = Snap::openWith (Drive::launch ("macos", 0, "[\"--page\",\"permissions\"]"), [], ObservationComponent::render)
+        opened = ObservationComponent::toolbar (perms, "Open System Settings")
+        expect (Snap::tickets opened, "settings")
+        expect (Doc::text (Snap::request opened, "kind"), "open-settings")
+        expect (Doc::text (Snap::request opened, "pane"), "privacy")
+        expect (contains (Workspace::recovery (vigil::Permissions, "unsupported")) "System Settings", true)
+        expect (contains (Workspace::recovery (vigil::Network, "unsupported")) "Network Extension", true)
+        expect (contains (Workspace::recovery (vigil::Files, "unsupported")) "Choose folder", true))

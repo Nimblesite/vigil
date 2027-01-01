@@ -1,0 +1,197 @@
+// Implements [SECURITY-COLLECTORS]: one read-only snapshot collects each area
+// in turn through bounded capabilities. A ticket carries the scan generation,
+// so completions from a stopped or superseded scan never change state.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import ui::Requests
+
+(** Scan plumbing shared by every stage: tickets, requests, alerts, progress, host slices and sections ([SECURITY-COLLECTORS]). *)
+module Flow
+    (** The ticket for `stage` of the current scan; its generation lets a stopped or superseded scan's completions be ignored. *)
+    export ticket (store, stage) = "scan:${store.scan.generation}:${stage}"
+
+    (** One capability request; the scan remembers it so Stop can cancel it. *)
+    export ask (store, stage, capability, writes) =
+        scan = BulkReceipts::expect (store.scan, capability)
+        id = ticket (store, stage)
+        ui::Step(stepStore = store(scan = scan(inflight = id)), requests = [Requests::ask (id, capability)], writes = writes)
+
+    (** Queues `message` behind any alert being shown; a message already queued is not queued again ([UI-EVENTS]). *)
+    export alert (store, message) =
+        activity = store.activity
+        match message == "" || Lists::any (activity.alerts, \queued => queued == message)
+            true => store
+            false => store(activity = activity(alerts = listAppend activity.alerts message))
+
+    (** Drops the alert being shown, so the next queued one appears. *)
+    export dismiss store =
+        activity = store.activity
+        store(activity = activity(alerts = Lists::slice (activity.alerts, 1, length activity.alerts)))
+
+    (** Records whether collection is running and the status line to show. *)
+    export progress (store, busy, text) =
+        activity = store.activity
+        store(activity = activity(busy = busy, progress = text))
+
+    (** The final pending write wins, matching native persistence [UI-STORE-SLICE-ORDER]. *)
+    export held : (List<ui::SliceWrite>, string) -> string
+    held (writes, key) =
+        matching = filterList (writes, \write => write.sliceKey == key)
+        match listGet matching (satSub (length matching) 1)
+            Success write => write.sliceText
+            Error _ => perform ui::Slices.fetch key
+
+    (** The host slice key of an area's collected section. *)
+    export section key = "section/${key}"
+
+    (** The host slice key of an area's section from the previous snapshot, the comparison point. *)
+    export previous key = "previous/${key}"
+
+    (** The section collected for `area`, as this update leaves it. *)
+    export collected (writes, area) = Codec::held (held (writes, section (Areas::key area)))
+
+    (** The previous snapshot's section for `area`, as this update leaves it. *)
+    export earlier (writes, area) = Codec::held (held (writes, previous (Areas::key area)))
+
+    (** A failed section for `area`, with no records and the reason it failed ([SECURITY-COVERAGE]). *)
+    export failed (area, reason, now) = Section(area = area, coverage = Failed, reason = reason, records = [], collected = now)
+
+    (** A collector that read its whole `scope` is available; anything in scope it could not read makes it partial and is named ([SECURITY-COVERAGE]). *)
+    export scoped (area, scope, problems, records, now) = Section(area = area, coverage = Pick::either (length problems == 0, Available, Partial), reason = issues (scope, problems), records = records, collected = now)
+
+    (** `reason` followed by the first 100 problems, so a partial section names what it could not read. *)
+    export issues (reason, problems) = Pick::either (length problems == 0, reason, "${reason} ${join (Lists::slice (problems, 0, 100)) "; "}")
+
+(** One read-only snapshot: it collects each area in turn, reconciles review items, saves and archives ([SECURITY-COLLECTORS]). *)
+module Scanning
+    rotate : (List<ui::SliceWrite>, string) -> List<ui::SliceWrite>
+    rotate (writes, key) = [Requests::write (Flow::previous key, Flow::held (writes, Flow::section key)), Requests::write (Flow::section key, "")]
+
+    (** Starts a fresh snapshot: the last one becomes the comparison point. *)
+    export start : (ui::Context, Store, List<ui::SliceWrite>) -> ui::Step<Store>
+    start (context, store, writes) =
+        scan = Initial::scan ()
+        focus = store.focus
+        activity = store.activity
+        rotated = Lists::flatten (mapList (Areas::all (), \area => rotate (writes, Areas::key area)))
+        fresh = store(scan = scan(generation = satAdd store.scan.generation 1, queue = Areas::all (), folder = store.scan.folder), focus = focus(picked = ""), activity = activity(busy = true, differences = 0, alerts = []))
+        advance (context, fresh, listConcat writes rotated)
+
+    (** Collects the next queued area, or finishes the snapshot when none is left. *)
+    export advance (context, store, writes) = match listGet store.scan.queue 0
+        Error _ => finish (context, store, writes)
+        Success area =>
+            scan = store.scan
+            waiting = Flow::progress (store(scan = scan(queue = Lists::slice (scan.queue, 1, length scan.queue), carry = [], partial = [], issues = [])), true, "Collecting ${toLowerCase (Areas::title area)}…")
+            Stages::begin (context, waiting, area, writes)
+
+    compared area = match area
+        Startup => true
+        Packages => true
+        _ => false
+
+    // [SECURITY-COLLECTORS-RECEIPTS]: only a complete scope can establish removals.
+    // [UI-EFFECTS-NATIVE-DISPATCH]: inferred partial rows crash; retain this nominal layout.
+    // Osprey #320 (related #317); exact integration repro: docs/compiler-native-dispatch.md.
+    changed : (List<ui::SliceWrite>, Section) -> int
+    changed (writes, final) = match (final.coverage == Available || final.coverage == Partial)
+        false => 0
+        true => match Flow::earlier (writes, final.area)
+            Success item =>
+                previous = Pick::either (final.coverage == Available, item.records, filterList (item.records, \prior => Lists::any (final.records, \current => current.evidenceId == prior.evidenceId)))
+                length (History::changes (previous, final.records))
+            Error _ => 0
+
+    // Startup and package changes since the previous snapshot are counted for review; without one there is no comparison point.
+    differences (writes, final) = Pick::either (compared final.area, changed (writes, final), 0)
+
+    retained (writes, section) = match section.area
+        Advisories => Catalog::retain (section, Flow::earlier (writes, Advisories) ?: section)
+        _ => section
+
+    (** Assesses a collected section, keeps its evidence on the host and reconciles review items. *)
+    export absorb (context, store, section, writes) = absorbWith (context, store, section, writes, true)
+
+    (** Publish confirmed evidence before enrichment; final completion owns snapshot accounting. *)
+    export publish (context, store, section, writes) = absorbWith (context, store, section, writes, false)
+
+    absorbWith (context, store, section, writes, accountChanges) =
+        inherited = CveProgramData::inherit (section, store.review.findings)
+        final = Assess::apply (correlated (writes, retained (writes, inherited), context.now))
+        review = store.review
+        activity = store.activity
+        delta = Pick::either (accountChanges, differences (writes, final), 0)
+        updated = store(review = review(findings = Findings::merge (review.findings, final, context.now)), activity = activity(differences = satAdd activity.differences delta))
+        followed (context, ui::Step(stepStore = updated, requests = [], writes = listAppend writes (Requests::write (Flow::section (Areas::key final.area), Codec::sectionText final))), final.area)
+
+    // [SECURITY-ADVISORIES-KEV]: a catalog is matched against the checks this update leaves.
+    correlated (writes, section, now) = match section.area
+        Advisories => Exploited::correlated (section, writes, now)
+        _ => section
+
+    // A stored catalog is matched again whenever the checks it is matched against change.
+    followed (context, step, area) = match area
+        Apps => recorrelated (context, step)
+        Packages => recorrelated (context, step)
+        _ => step
+
+    recorrelated (context, step) = match Flow::collected (step.writes, Advisories)
+        Success catalog => absorb (context, step.stepStore, catalog, step.writes)
+        Error _ => step
+
+    (** Completes the current area of a full snapshot and moves to the next. *)
+    export complete : (ui::Context, Store, Section, List<ui::SliceWrite>) -> ui::Step<Store>
+    complete (context, store, section, writes) =
+        absorbed = absorb (context, store, section, writes)
+        advance (context, absorbed.stepStore, absorbed.writes)
+
+    (** Replaces one area outside a full snapshot, then saves without archiving. *)
+    export replace (context, store, section, writes) =
+        absorbed = absorb (context, store, section, writes)
+        persist (context, Flow::progress (absorbed.stepStore, false, "Collection finished"), absorbed.writes)
+
+    sections writes = Lists::flatten (mapList (Areas::all (), \area => present (Flow::collected (writes, area))))
+
+    (** The held section as a one-item list, or none when it was not collected. *)
+    export present held = match held
+        Success item => [item]
+        Error _ => []
+
+    (** The report of every collected section as JSON text. *)
+    export report (now, writes) = Doc::write (Codec::report (now, sections writes))
+
+    (** Saves the latest snapshot and the review items to app-private storage. *)
+    export persist : (ui::Context, Store, List<ui::SliceWrite>) -> ui::Step<Store>
+    persist (context, store, writes) =
+        kept = Findings::saveable (store.review.findings, context.now) ?: store.review.findings
+        findings = SavedFindings::persist (store, kept)
+        out = listConcat [Requests::write ("out/latest", report (context.now, writes))] findings.writes
+        saves = listConcat [Requests::ask ("save:latest", ui::StoreWrite(writeName = "latest.json", writeSlice = "out/latest"))] findings.requests
+        ui::Step(stepStore = findings.stepStore, requests = saves, writes = listConcat writes out)
+
+    (** Saves the snapshot, archives it and applies history retention. *)
+    finish (context, store, writes) =
+        saved = persist (context, Flow::progress (store, false, "Snapshot completed at ${Time::clock (context.now, context.offset)}"), writes)
+        archive = Requests::ask ("save:history", ui::StoreWrite(writeName = History::name (context.now, store.scan.generation), writeSlice = "out/latest"))
+        listing = Flow::ask (saved.stepStore, "history", ui::StoreList(folder = History::folder), saved.writes)
+        listing(requests = listConcat (listAppend saved.requests archive) listing.requests)
+
+    (** Stops collection; areas already collected stay visible. *)
+    export stop : Store -> ui::Step<Store>
+    stop store =
+        scan = store.scan
+        halted = Flow::progress (store(scan = scan(generation = satAdd scan.generation 1, queue = [], inflight = "", inspecting = "")), false, "Stopped; collected snapshots are retained")
+        cancel = Pick::either (scan.inflight == "", [], [Requests::ask ("cancel", ui::Cancel(cancelled = scan.inflight))])
+        ui::Step(stepStore = halted, requests = cancel, writes = [])
+
+    (** Applies history retention once the new snapshot is archived: snapshots past the limit are deleted and the rest are kept ([SECURITY-PRIVACY]). *)
+    export archived (context, store, result) =
+        entries = History::entries (Doc::texts (result, "names"))
+        expired = History::pruned (entries, context.now)
+        archive = store.archive
+        kept = filterList (entries, \item => Lists::any (expired, \gone => gone.snapshotName == item.snapshotName) == false)
+        deletes = mapList (expired, \item => Requests::ask ("delete:${item.snapshotName}", ui::StoreDelete(deleteName = item.snapshotName)))
+        ui::Step(stepStore = store(archive = archive(snapshots = kept)), requests = deletes, writes = [])

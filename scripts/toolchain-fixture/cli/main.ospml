@@ -1,0 +1,10 @@
+// [DELIVERY-RELEASE-TOOLCHAIN]: exercise the installed CLI test/JSON runtimes.
+namespace app
+
+test ("release runtime preserves Unicode and allocated export results", \() =>
+    expect (start "Vigil 🛡", "Vigil 🛡")
+    expect (dispatch (start "first", "second"), "firstsecond")
+    expect (dispatch ("", ""), "")
+    match jsonDecode "{\"status\":\"unknown\"}"
+        Error _ => expect (false, true)
+        Success value => expect (jsonEncode value, "{\"status\":\"unknown\"}"))

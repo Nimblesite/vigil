@@ -1,0 +1,49 @@
+// [SECURITY-COVERAGE-HONESTY]: one delivery boundary for every evidence view.
+namespace vigil
+
+import ui::Ui
+
+(** Keeps unfinished assessments out of navigation, live results and saved reports. *)
+module Availability
+    (** True only for evidence areas whose checks run and record what they checked. *)
+    export visible area = match area
+        // [SECURITY-APPS-VULNERABILITIES-DELIVERY]: the page gates results on completed authenticated checks.
+        Apps => true
+        // [SECURITY-PACKAGES-CHECK]: trusted-source and applicability acceptance remains open.
+        Packages => false
+        // [SECURITY-COLLECTORS-RECEIPTS]: guarded launch-definition receipts with the hidden-path rule.
+        Startup => true
+        Protection => true
+        // [SECURITY-ADVISORIES-KEV-IDENTITY]: correlation requires authenticated completed checks.
+        Advisories => false
+        // No detector reads these observations, so they stay out of navigation.
+        _ => false
+
+    (** Implemented observation areas in navigation order. *)
+    export areas () = filterList (Areas::all (), visible)
+
+    // [SECURITY-COVERAGE-HONESTY]: retain historical warnings, never hidden inventories.
+    retained item = match visible item.area
+        true => item
+        false => item(records = filterList (item.records, \record => Rules::reviewable record.rule), coverage = Stale, reason = "Previously reported warnings only. Imported/saved evidence is unverified and does not establish current state or safety. ${item.reason}")
+
+    (** A saved report cannot enable a missing feature or erase a reported warning. *)
+    export sections items = filterList (mapList (items, retained), \item => visible item.area || length item.records > 0)
+
+    (** Describe implemented checks without implying a device safety verdict. *)
+    export warning = "Checks launch definitions for hidden paths and reported macOS security settings for disabled protections. Each check records evidence within its scope; no findings does not establish safety."
+
+    (** Each area's implemented observation scope, visible before results. *)
+    export scope area = match area
+        Apps => "Checks app code signatures and sandbox entitlements locally. Authenticated versions with reviewed product identities are matched against NIST NVD CVEs; macOS is checked separately. No listed CVE does not establish safety."
+        Processes => "Recorded process snapshot at the observation time."
+        Startup => "Checks launch definitions with a hidden-path rule. Configuration does not prove execution and does not establish safety."
+        Files => "Recorded immediate directory-entry metadata."
+        Protection => "Checks reported macOS security settings for disabled protections. This observation does not establish safety."
+        Network => "Recorded one-time open socket observations."
+        Packages => "Recorded Homebrew formula vulnerability reports with their installed versions and advisory references. No known matches does not establish safety."
+        Permissions => "Recorded privacy evidence with its original source and observation time."
+        Advisories => "CISA’s Known Exploited Vulnerabilities catalog, matched against the CVEs that completed checks listed for exact installed versions, using completed NIST NVD configuration checks for apps and reviewed formula identities. An entry warns only on such a match; no match does not establish safety."
+
+    (** A blocked legacy route has no results, filters, success indicators or collection actions. *)
+    export unavailable () = Ui::screen ("Choose a check", "", [], [Shared::intro ("Checks", "Choose a check", "Select a check from the sidebar: ${join (mapList (areas (), Areas::title)) ", "}.")])

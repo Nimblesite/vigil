@@ -1,0 +1,71 @@
+// [SECURITY-PACKAGES-SOURCES-GITHUB]: an aggregate cannot replace independent discovery.
+namespace vigiltests
+
+import ui::Doc
+import ui::Requests
+import vigil::Codec
+
+(** Synthetic receipts and actual approval/completion controls; no network is performed. *)
+module GithubSourceRun
+    receipt (name, observed) = vigil::Parse::receipt ("{\"source\":{\"tap\":\"homebrew/core\"},\"installed_on_request\":true,\"poured_from_bottle\":true}", "/opt/homebrew/Cellar/${name}/1.22.12", observed) ?: KevRun::receipt ("missing", "unknown")
+
+    show record =
+        section = Flags::section (vigil::Packages, vigil::Available, [record])
+        Snap::openWith (Drive::launch ("macos", 0, "[\"--page\",\"packages\"]"), [Requests::write ("section/packages", Codec::sectionText section)], ObservationComponent::render)
+
+    (** Load one exact core formula through the existing native component boundary. *)
+    export opened name = show (receipt (name, 1700000000))
+
+    (** An expired receipt cannot carry a past request into a new approved run. *)
+    export stale () =
+        old = vigil::GithubData::with (receipt ("yarn", 1699000000), [vigil::GithubData::field ("feed", vigil::GithubHTTP::feed), vigil::GithubData::field ("query", vigil::GithubHTTP::feed), vigil::GithubData::field ("attempted", "1699000005"), vigil::GithubData::field ("advisories", "GHSA-mpwj-fcr6-x34c"), vigil::GithubData::field ("complete", "true")])
+        asked = PackageRun::run (PackageRun::approved (show old))
+        done = PackageRun::ran (asked, 0, SourceComponent::empty (), "")
+        record = Snap::record (done, vigil::Packages, 0)
+        expect (contains (Snap::tickets done) "package-github", false)
+        expect (vigil::GithubData::value (record, "query"), "")
+        expect (vigil::GithubData::value (record, "attempted"), "")
+        expect (vigil::GithubData::value (record, "complete"), "false")
+        expect (vigil::GithubData::value (record, "previous.advisories"), "GHSA-mpwj-fcr6-x34c")
+        expect (contains (vigil::GithubData::value (record, "problem")) "refresh receipts", true)
+
+    (** Complete only the approved, genuinely outstanding Homebrew request. *)
+    export started () = PackageRun::ran (PackageRun::run (PackageRun::approved (opened "yarn")), 0, SourceComponent::empty (), "")
+
+    (** A reviewed Yarn query sends its package identity, never the installed version. *)
+    export independent () =
+        first = opened "yarn"
+        expect (contains (Doc::write (Snap::rendered (first, "observation-component"))) "GitHub Security Advisories", true)
+        asked = started ()
+        expect (Snap::tickets asked, "scan:1:package-github")
+        expect (Snap::busy asked, true)
+        request = Snap::request asked
+        expect (Doc::text (request, "kind"), "http")
+        expect (Doc::text (request, "method"), "GET")
+        expect (Doc::text (request, "url"), "https://api.github.com/advisories?type=reviewed&ecosystem=npm&affects=yarn&per_page=100")
+        expect (Doc::text (request, "body"), "")
+        expect (Doc::number (request, "limit"), 2000000)
+        expect (Doc::number (request, "timeout"), 30000)
+        expect (contains (Doc::write request) "1.22.12", false)
+        expect (Doc::flag (Snap::slice (asked, "query"), "consent"), false)
+        expect (contains (Doc::write (Snap::rendered (asked, "sidebar"))) "Packages", false)
+
+githubStaleSuite () =
+    test ("a stale receipt cannot report a past GitHub request as current", \() => GithubSourceRun::stale ())
+
+githubSourceSuite () =
+    githubStaleSuite ()
+    test ("approved aggregate absence still requests independent reviewed GitHub Yarn advisories", \() => GithubSourceRun::independent ())
+    test ("GitHub discovery cannot start without the real package approval control", \() =>
+        blocked = PackageRun::run (GithubSourceRun::opened "yarn")
+        expect (Snap::tickets blocked, "")
+        expect (Snap::busy blocked, false)
+        expect (contains (Snap::alerts blocked) "Approve the package metadata disclosure", true))
+    test ("a formula without a reviewed GitHub ecosystem mapping does not invent a query", \() =>
+        asked = PackageRun::run (PackageRun::approved (GithubSourceRun::opened "jq"))
+        done = PackageRun::ran (asked, 0, SourceComponent::empty (), "")
+        expect (Snap::tickets done, "save:latest")
+        expect (Doc::text (Snap::request done, "kind"), "store-write")
+        expect (contains (Snap::tickets done) "package-github", false)
+        expect (Snap::busy done, false)
+        expect (contains (Doc::write (Snap::rendered (done, "sidebar"))) "Packages", false))

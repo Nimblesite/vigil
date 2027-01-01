@@ -1,0 +1,84 @@
+// [SECURITY-COLLECTORS-COMPLETIONS]: capability workflow checks beside UI coverage.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Codec
+import vigil::Collect
+import vigil::Facts
+import vigil::Inspection
+import vigil::Rules
+
+module InspectionTicketCoreLit
+    export kAppsArgs = ["--page", "apps"]
+    export kStatus0Stderr = "{\"status\":0,\"stderr\":\"\"}"
+
+(** Isolated host fixtures for two real signature-inspection capability workflows. *)
+module TicketCore
+    (** A synthetic app observation with no asserted signature identity. *)
+    export record () = vigil::Evidence(evidenceId = "/Applications/Fixture.app", heading = "Fixture", summary = "Synthetic app", path = "/Applications/Fixture.app", source = "Test fixture", observed = 20, facts = [Facts::fact ("signing", "unknown")], rule = vigil::Information)
+
+    (** App evidence and entitlements held by the fixture host. *)
+    export held key = match key
+        "section/apps" => Codec::sectionText (vigil::Section(area = vigil::Apps, coverage = vigil::Partial, reason = "Fixture", records = [record ()], collected = 20))
+        "work/run" => "{\"com.apple.security.app-sandbox\":true}"
+        _ => ""
+
+    (** The first inspection after selecting the fixture app. *)
+    export first context =
+        store = vigil::Initial::store context
+        Inspection::begin (store(focus = vigil::Focus(focusArea = vigil::Apps, picked = (record ()).evidenceId)))
+
+    (** Complete validation and entitlement observation through the real collector. *)
+    export finished (context, first) =
+        verified = Collect::stage (context, first.stepStore, first.stepStore.scan.generation, TestLit::kInspectVerify, Success(value = Doc::parse InspectionTicketCoreLit::kStatus0Stderr))
+        Collect::stage (context, verified.stepStore, verified.stepStore.scan.generation, "inspect-entitlements", Success(value = Doc::parse InspectionTicketCoreLit::kStatus0Stderr))
+
+inspectionTicketIdentity () =
+    test ("separate completed inspections have distinct request identities", \() =>
+        handle ui::Slices
+            fetch key => TicketCore::held key
+        context = ui::Context(now = 20, offset = 0, platform = "macos", home = "/Users/test", arguments = InspectionTicketCoreLit::kAppsArgs, hostDark = false)
+        first = TicketCore::first context
+        expect (length first.requests, 1)
+        expect (first.stepStore.activity.busy, true)
+        finished = TicketCore::finished (context, first)
+        expect (finished.stepStore.activity.busy, false)
+        expect (finished.stepStore.scan.inflight, "")
+        second = Inspection::begin finished.stepStore
+        expect (length second.requests, 1)
+        expect (second.stepStore.scan.inflight != first.stepStore.scan.inflight, true))
+
+inspectionTicketFailure () =
+    test ("a duplicate signature success cannot consume the next inspection's failure", \() =>
+        handle ui::Slices
+            fetch key => TicketCore::held key
+        context = ui::Context(now = 20, offset = 0, platform = "macos", home = "/Users/test", arguments = InspectionTicketCoreLit::kAppsArgs, hostDark = false)
+        first = TicketCore::first context
+        finished = TicketCore::finished (context, first)
+        second = Inspection::begin finished.stepStore
+        stale = Collect::stage (context, second.stepStore, first.stepStore.scan.generation, TestLit::kInspectVerify, Success(value = Doc::parse InspectionTicketCoreLit::kStatus0Stderr))
+        expect (length stale.requests, 0)
+        expect (stale.stepStore.scan.inflight, second.stepStore.scan.inflight)
+        failed = Collect::stage (context, stale.stepStore, second.stepStore.scan.generation, TestLit::kInspectVerify, Success(value = Doc::parse "{\"status\":1,\"stderr\":\"signature changed\"}"))
+        expect (length failed.stepStore.review.findings, 1)
+        expect (join (mapList (failed.stepStore.review.findings, \finding => Rules::key finding.findingRule)) ",", "signature-review"))
+
+inspectionTicketCoreSuite () =
+    inspectionTicketIdentity ()
+    inspectionTicketFailure ()
+    inspectionTicketExhaustion ()
+
+inspectionTicketExhaustion () =
+    test ("request counter exhaustion blocks inspection with recovery instead of reusing an identity", \() =>
+        handle ui::Slices
+            fetch key => TicketCore::held key
+        context = ui::Context(now = 20, offset = 0, platform = "macos", home = "/Users/test", arguments = InspectionTicketCoreLit::kAppsArgs, hostDark = false)
+        finished = TicketCore::finished (context, TicketCore::first context)
+        store = finished.stepStore
+        scan = store.scan
+        exhausted = store(scan = scan(generation = 9223372036854775807))
+        blocked = Inspection::begin exhausted
+        expect (length blocked.requests, 0)
+        expect (blocked.stepStore.activity.busy, false)
+        expect (contains (join blocked.stepStore.activity.alerts "; ") "Restart Vigil", true)
+        expect (length blocked.stepStore.review.findings, length exhausted.review.findings))

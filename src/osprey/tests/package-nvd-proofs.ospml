@@ -1,0 +1,128 @@
+// [SECURITY-PACKAGES-SOURCES-NVD]: source and platform proof are exercised through owned capabilities.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+import vigil::Findings
+import vigil::Rules
+
+module PackageNvdProofsLit
+    export kPackageNvdResult = "package.nvd.result"
+    export kScan1Package = "scan:1:package-nvd-pace"
+
+(** Actual package pipeline completions with synthetic host/network data. *)
+module PackageNvdProof
+    identifier = "CVE-2022-37434"
+
+    (** Complete one owned command with bounded synthetic output and a successful exit. *)
+    export command (session, stage, text) = ObservationComponent::post (Snap::hold (session, "work/run", text), Drive::completed ("scan:${Snap::generation session}:${stage}", "{\"status\":0,\"stderr\":\"\"}"))
+
+    (** A valid synthetic zlib CVE with an optional environment prerequisite. *)
+    export entry (identifier, required) =
+        target = NvdPage::node ("OR", "false", [NvdPage::entry ("cpe:2.3:a:zlib:zlib:*:*:*:*:*:*:*:*", "true", ",\"versionEndIncluding\":\"1.2.12\"")])
+        nodes = match required
+            "" => [target]
+            _ => [target, NvdPage::node ("OR", "false", [NvdPage::entry (required, "false", "")])]
+        NvdPage::cve (identifier, "HIGH", "", [NvdPage::config ("AND", nodes)])
+
+    (** A dated NVD page consistent with this workflow's deterministic host clock. *)
+    export page (total, entries) = replace (NvdPage::page (0, length entries, total, entries)) "2026-10-27T00:00:00.000" "2023-11-14T22:13:26Z" ?: ""
+
+    (** Complete OS observation and pacing, asserting the resulting exact HTTP request. *)
+    export queried checked =
+        expect (Snap::tickets checked, "scan:1:package-nvd-os")
+        paced = command (checked, "package-nvd-os", "13.0.0\n")
+        expect (Snap::tickets paced, PackageNvdProofsLit::kScan1Package)
+        expect (Doc::text (Snap::request paced, "executable"), "/bin/sleep")
+        expect (join (Doc::texts (Snap::request paced, "arguments")) " ", "6")
+        asked = command (paced, "package-nvd-pace", "")
+        expect (Snap::tickets asked, "scan:1:package-nvd-page")
+        expect (Doc::text (Snap::request asked, "method"), "GET")
+        expect (Doc::text (Snap::request asked, "url"), "https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:a:zlib:zlib&noRejected&resultsPerPage=200&startIndex=0")
+        expect (Doc::number (Snap::request asked, "timeout"), 60000)
+        asked
+
+    (** Complete the owned page request; parsing and applicability remain production code. *)
+    export reply (session, text) = ObservationComponent::post (Snap::hold (session, "work/nvd", text), Drive::completed ("scan:${Snap::generation session}:package-nvd-page", TestLit::kStatus200))
+
+    (** Positive correlation controls complete canonical-ID requests through the real parser. *)
+    export finished (session, text) = CveLegacy::published (reply (session, text))
+
+    catalog (session, id) = KevRun::downloaded (KevRun::opened session, Advisory::catalog (1, [Advisory::entry id]))
+
+    matched session =
+        record = Snap::record (session, vigil::Packages, 0)
+        expect (Facts::get (record.facts, "package.osv"), "no-known-match")
+        expect (Facts::get (record.facts, "package.nvd.cves"), identifier)
+        expect (Facts::get (record.facts, PackageNvdProofsLit::kPackageNvdResult), "affected")
+        expect (Rules::key record.rule, "package-vulnerability")
+        expect (Snap::busy session, false)
+        done = catalog (session, identifier)
+        matched = KevRun::entry (done, identifier)
+        expect (Facts::get (matched.facts, TestLit::kApplicability), "matched")
+        expect (Facts::get (matched.facts, TestLit::kCheckKevInstalled), "zlib 1.2.12 (Packages · NIST NVD)")
+        expect (Rules::key matched.rule, "known-exploited")
+        expect (Findings::resolves (vigil::KnownExploited, matched), false)
+
+    unknown (required, wanted) =
+        id = "CVE-2026-90002"
+        done = finished (queried (PackageNvdRun::started ()), page (1, [entry (id, required)]))
+        record = Snap::record (done, vigil::Packages, 0)
+        expect (Facts::get (record.facts, PackageNvdProofsLit::kPackageNvdResult), wanted)
+        expect (Facts::get (record.facts, "package.nvd.cves"), "")
+        expect (Snap::busy done, false)
+        advisory = KevRun::entry (catalog (done, id), id)
+        expect (Facts::get (advisory.facts, TestLit::kApplicability), "not assessed")
+        expect (Rules::key advisory.rule, "unassessed")
+        expect (Findings::resolves (vigil::KnownExploited, advisory), false)
+
+    (** Inspect the actual row and disclosure without inventing widget events. *)
+    export inspected session =
+        opened = PackageRun::opened session
+        rows = Snap::rendered (opened, TestLit::kObservationInventory)
+        record = Snap::record (opened, vigil::Packages, 0)
+        picked = ObservationComponent::post (opened, Drive::chose (TestLit::kObservationInventory, Snap::revision (opened, TestLit::kObservationInventory), Doc::number (rows, "event"), record.evidenceId))
+        shown = CheckProof::open (picked, "observation-detail", ObservationComponent::post)
+        expect (Snap::tickets shown, "")
+        Doc::write (Snap::rendered (shown, "observation-detail"))
+
+    proof session =
+        text = inspected session
+        forEachList ["Independent vulnerability database", "NIST NVD CVE API 2.0", "zlib:zlib:1.2.12", "apple:macos:13.0.0", identifier, "NVD request", "NVD check completed"] (\item => expect (contains text item, true))
+
+    (** Independent discovery and its real inspection receipt survive an aggregate no-match. *)
+    export positive () =
+        done = finished (queried (PackageNvdRun::started ()), page (1, [entry (identifier, "")]))
+        matched done
+        proof done
+
+    (** Windows and unobserved software prerequisites never become installed matches or clearances. *)
+    export negatives () =
+        unknown ("cpe:2.3:o:microsoft:windows:*:*:*:*:*:*:*:*", "no-match")
+        unknown ("cpe:2.3:a:example:runtime:*:*:*:*:*:*:*:*", "unassessed")
+
+    (** A later page failure retains previously evaluated positive evidence. *)
+    export partial () =
+        pending = reply (queried (PackageNvdRun::started ()), page (2, [entry (identifier, "")]))
+        expect (Snap::tickets pending, PackageNvdProofsLit::kScan1Package)
+        failed = CveLegacy::published (ObservationComponent::post (pending, Drive::failed (PackageNvdProofsLit::kScan1Package, "Synthetic pacing cancellation")))
+        expect (contains (Facts::get ((Snap::record (failed, vigil::Packages, 0)).facts, "package.nvd.problem")) "cancellation", true)
+        matched failed
+
+    (** An unrecognized local environment cannot authorize an NVD configuration evaluation. *)
+    export badEnvironment () =
+        failed = command (PackageNvdRun::started (), "package-nvd-os", "unexpected host output")
+        record = Snap::record (failed, vigil::Packages, 0)
+        expect (Facts::get (record.facts, PackageNvdProofsLit::kPackageNvdResult), "failed")
+        expect (Facts::get (record.facts, "package.nvd.query"), "")
+        expect (contains (Snap::tickets failed) "package-nvd-page", false)
+        expect (Snap::busy failed, false)
+        advisory = KevRun::entry (catalog (failed, identifier), identifier)
+        expect (Facts::get (advisory.facts, TestLit::kApplicability), "not assessed")
+        expect (Findings::resolves (vigil::KnownExploited, advisory), false)
+
+packageNvdProofSuite () =
+    test ("independent NVD finds a package advisory missing from the aggregate and exposes its executed checks", \() => PackageNvdProof::positive ())
+    test ("package NVD rejects Windows applicability and preserves unknown prerequisites without clearing warnings", \() => PackageNvdProof::negatives ())
+    test ("package NVD preserves discovered applicable CVEs after a later page request fails", \() => PackageNvdProof::partial ())
+    test ("unknown local macOS output leaves package NVD unassessed and sends no advisory query", \() => PackageNvdProof::badEnvironment ())

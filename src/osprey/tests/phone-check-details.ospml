@@ -1,0 +1,33 @@
+// [SECURITY-CHECK-PROVENANCE] [PLATFORM-IOS]: imported checks stay unverified.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Codec
+
+(** Two imported areas may contain the same local identifier. *)
+module PhoneCheckProof
+    (** Synthetic warning records share an identifier but have different evidence. *)
+    export report () =
+        first = Flags::record ("shared", vigil::HiddenStartup)
+        second = Flags::record ("shared", vigil::SignatureReview)
+        startup = first(summary = "Startup-only evidence")
+        app = second(summary = "App-only evidence")
+        Doc::write (Codec::report (10, [Flags::section (vigil::Startup, vigil::Partial, [startup]), Flags::section (vigil::Apps, vigil::Partial, [app])]))
+
+    (** Select the row the UI really rendered, with host-held imported evidence. *)
+    export selected () =
+        report = report ()
+        shown = Reported::chosen (Reported::asked (), report)
+        rows = Drive::at (shown, "phone", [2, 1])
+        entry = listGet (Doc::items (Doc::field (rows, "rows"))) 0 ?: JsonNull
+        expect (Doc::text (entry, "key"), "apps|shared")
+        Drive::deliver (shown, Drive::chose ("phone", Drive::revision (shown, "phone"), Doc::number (rows, "event"), Doc::text (entry, "key")), \key => Reported::held (report, key))
+
+phoneCheckDetailsSuite () =
+    test ("imported check drill-down selects the exact area and never upgrades historical evidence", \() =>
+        selected = PhoneCheckProof::selected ()
+        detail = Drive::at (selected, "phone", [1])
+        expect (Shown::text (detail, 0), "App-only evidence")
+        expect (contains (Doc::write detail) "Checks performed", true)
+        expect (contains (Doc::write detail) "Unverified imported snapshot", true)
+        expect (contains (Doc::write detail) "Not checked", true))

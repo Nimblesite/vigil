@@ -1,0 +1,20 @@
+// [SECURITY-COVERAGE-HONESTY]: describe shipped checks, never advertise missing features.
+namespace vigiltests
+
+import ui::Doc
+
+(** The production overview explains implemented checks without a missing-feature catalog. *)
+implementedScopeSuite () =
+    test ("overview describes available checks and hides unfinished feature announcements", \() =>
+        first = Drive::started "macos"
+        overview = Doc::write (Drive::node (first, "attention"))
+        expect (contains overview "Signature verification", false)
+        expect (contains overview "Checks launch definitions for hidden paths and reported macOS security settings for disabled protections.", true)
+        expect (contains overview "not implemented", false)
+        expect (contains overview "unavailable", false)
+        expect (contains overview "Continuous spyware", false)
+        expect (contains overview "does not establish safety", true)
+        expect (contains overview "checkmark.shield", false)
+        sidebar = Doc::write (Drive::node (first, "sidebar"))
+        forEachList ["Apps", "Startup", "macOS settings"] (\name => expect (contains sidebar name, true))
+        forEachList ["Processes", "Files", "Network", "Packages", "Permissions", "Advisories"] (\name => expect (contains sidebar name, false)))

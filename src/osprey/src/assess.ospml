@@ -1,0 +1,66 @@
+// Implements [SECURITY-EVIDENCE], [SECURITY-SPYWARE] and
+// [SECURITY-ATTENTION-ADVICE]: exposure and review are not malware verdicts. Every assessed record carries its rule,
+// its advice's explanation and first source, and the rule version.
+namespace vigil
+
+import ui::Pick
+
+(** Applies the review rules to collected records. A rule is a lead to review, never a malware verdict ([SECURITY-EVIDENCE]). *)
+module Assess
+    // Only an app is assessed for listed vulnerabilities and sandbox exposure; a listed CVE leads.
+    exposure (area, facts) = match area
+        Apps => match Facts::get (facts, "app.check") == "affected"
+            true => AppVulnerability
+            false => Pick::either (Facts::get (facts, "signing") == "valid" && Facts::get (facts, "sandbox") == "absent", SandboxExposure, Information)
+        _ => Information
+
+    context (area, facts) = match area
+        Packages => match Facts::get (facts, "package.check")
+            "affected" => PackageVulnerability
+            "unchecked" => PackageCheckIncomplete
+            "no-known-match" => Information
+            _ => Unassessed
+        Startup => match Facts::get (facts, "hidden") == "true"
+            true => HiddenStartup
+            false => Information
+        // [SECURITY-ADVISORIES-KEV]: only a match to a checked installed version warns.
+        Advisories => match Facts::get (facts, "applicability")
+            "matched" => KnownExploited
+            "not matched" => Information
+            _ => Unassessed
+        Protection => match Facts::get (facts, "disabled")
+            "true" => ProtectionDisabled
+            "false" => Information
+            _ => Unassessed
+        _ => exposure (area, facts)
+
+    (** The review rule `facts` meet in `area`: a signature that did not validate first, then a hidden startup item, protection reported off or an unsandboxed app, otherwise information. A rule is a lead to review, never a malware verdict ([SECURITY-EVIDENCE]). *)
+    export classify (area, facts) = match Facts::get (facts, "signing")
+        "invalid" => SignatureReview
+        "unverified" => SignatureReview
+        _ => context (area, facts)
+
+    // The stored explanation and source record the advice the rule gave when it was assessed.
+    annotate (rule, item) =
+        advice = Advise::about (rule, item.heading)
+        source = match listGet advice.guides 0
+            Success first => first.guideAddress
+            Error _ => ""
+        Facts::set (Facts::set (Facts::set (item.facts, "rule.explanation", advice.risk), "rule.source", cited (rule, item.facts, source)), "rule.version", "2")
+
+    // A vulnerability cites its own advisory; every other rule cites its guidance.
+    cited (rule, facts, source) = match rule
+        PackageVulnerability => Facts::get (facts, "package.source")
+        AppVulnerability => Facts::get (facts, "app.source")
+        KnownExploited => "https://nvd.nist.gov/vuln/detail/${Facts::get (facts, "check.kev.cve")}"
+        _ => source
+
+    (** `item` with its rule and the advice that rule gave recorded beside its facts, so a stored record keeps the explanation it was shown with ([SECURITY-ATTENTION-ADVICE]). *)
+    export assessed : (Area, Evidence) -> Evidence
+    assessed (area, item) =
+        rule = classify (area, item.facts)
+        item(facts = annotate (rule, item), rule = rule)
+
+    (** Applies the rules to every record of a collected section. *)
+    export apply : Section -> Section
+    apply item = item(records = mapList (item.records, \entry => assessed (item.area, entry)))

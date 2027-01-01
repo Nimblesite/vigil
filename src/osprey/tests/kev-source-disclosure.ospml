@@ -1,0 +1,14 @@
+// [SECURITY-CHECK-PROVENANCE]: actual catalog controls retain inspectable source evidence.
+namespace vigiltests
+
+import ui::Doc
+
+kevSourceDisclosureSuite () =
+    test ("catalog source description and selected finding identify the executed applicability database", \() =>
+        checked = Walk::finished ()
+        KevRun::queried checked
+        done = KevRun::downloaded (KevRun::opened checked, KevRun::catalog ())
+        KevSourceText::verify (Doc::write (Snap::rendered (done, "observation-component")))
+        shown = KevRun::inspected (done, "CVE-2026-10001")
+        AppRun::require (shown, "observation-detail", "Apps · NIST NVD")
+        expect (Snap::tickets shown, ""))

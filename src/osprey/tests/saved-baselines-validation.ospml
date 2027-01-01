@@ -1,0 +1,56 @@
+// [SECURITY-EVIDENCE-STORED-BASELINES] Corrupt storage cannot fabricate or silently empty baselines.
+namespace vigiltests
+
+import ui::Doc
+import ui::Requests
+import vigil::Codec
+import vigil::Regions
+
+module SavedBaselinesValidationLit
+    export kBaselinesJson = "baselines.json"
+
+(** Real load completions reject corrupt baselines and retain a valid generated observation. *)
+module SavedBaselinesValidation
+    loaded text =
+        opened = Snap::openWith (Drive::launch ("macos", 0, "[]"), [Requests::write ("saved/baselines", text)], Regions::render)
+        expect (Snap::tickets opened, TestLit::kLoadFindings)
+        ready = Snap::step (opened, Drive::completed (TestLit::kLoadFindings, TestLit::kFoundFalse))
+        expect (Snap::tickets ready, TestLit::kLoadBaselines)
+        expect (Doc::text (Snap::request ready, "name"), SavedBaselinesValidationLit::kBaselinesJson)
+        done = Snap::step (ready, Drive::completed (TestLit::kLoadBaselines, TestLit::kFoundTrue))
+        expect (Snap::tickets done, TestLit::kLoadHistory)
+        expect (Snap::held (done, "saved/baselines"), text)
+        done
+
+    entries session = Doc::items (Doc::field (Snap::slice (session, "prints"), "baselines"))
+
+    rejected text =
+        done = loaded text
+        expect (length (entries done), 0)
+        expect (contains (Snap::alerts done) "Saved evidence could not be loaded", true)
+        expect (contains (Snap::alerts done) SavedBaselinesValidationLit::kBaselinesJson, true)
+        chosen = Snap::chose (done, "sidebar", 0, "integrity")
+        expect (Doc::text (Doc::field (Snap::store chosen, "route"), "tab"), "integrity")
+        expect (length (entries chosen), 0)
+        overview = Snap::chose (chosen, "sidebar", 0, "attention")
+        expect (Doc::text (Doc::field (Snap::store overview, "route"), "tab"), "attention")
+        expect (contains (Snap::alerts overview) SavedBaselinesValidationLit::kBaselinesJson, true)
+        expect (Snap::held (overview, "out/baselines"), "")
+
+    positive () =
+        baseline = vigil::Baseline(baselinePath = "/fixture/saved.txt", sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", bytes = 12, device = 1, inode = 42, recorded = 1699990000)
+        done = loaded (Doc::write (Codec::baselines [baseline]))
+        expect (Snap::alerts done, "")
+        expect (length (entries done), 1)
+        chosen = Snap::chose (done, "sidebar", 0, "integrity")
+        expect (contains (Doc::write (Snap::rendered (chosen, "integrity"))) "/fixture/saved.txt", true)
+        expect (length (entries chosen), 1)
+        expect (Snap::held (chosen, "out/baselines"), "")
+
+    (** Reject malformed stored arrays and preserve a genuinely recorded baseline. *)
+    export run () =
+        forEachList ["not JSON", "{}", "[{}]"] rejected
+        positive ()
+
+savedBaselinesValidationSuite () =
+    test ("corrupt saved baselines report failure without empty-success claims or fabricated entries", \() => SavedBaselinesValidation::run ())

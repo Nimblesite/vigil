@@ -1,0 +1,75 @@
+// [PLATFORM-IOS] [SECURITY-EVIDENCE]: hostile imports never replace retained warnings.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Codec
+import vigil::Regions
+
+(** Real picker, import, selection, rejection and retry interactions with retained slices. *)
+module ReportValidation
+    report sections = Doc::write (JsonObject [Doc::num ("schema", 1), Doc::num ("created", 10), JsonMember "sections" (JsonArray sections)])
+
+    original () = Flags::section (vigil::Startup, vigil::Partial, [Flags::record ("agent", vigil::HiddenStartup)])
+
+    parts session = length (Doc::items (Doc::field (Snap::rendered (session, "phone"), "children")))
+
+    requested session =
+        asked = Snap::tapped (session, "phone", 0)
+        expect (Snap::tickets asked, "import")
+        expect (Doc::text (Snap::request asked, "kind"), "choose-file")
+        expect (Doc::number (Snap::request asked, "limit"), 8000000)
+        expect (Doc::text (Snap::request asked, "slice"), "work/import")
+        asked
+
+    chosen (session, text) = Snap::step (Snap::hold (session, "work/import", text), Drive::completed ("import", "{\"path\":\"/fixture/report.json\",\"cancelled\":false}"))
+
+    selected session =
+        picked = Snap::chose (session, "phone", 1, TestLit::kStartupAgent)
+        expect (Doc::text (Snap::slice (picked, "phone"), "pick"), TestLit::kStartupAgent)
+        expect (parts picked, 4)
+        expect (Doc::text (Shown::part (Snap::rendered (picked, "phone"), 1), "title"), "agent")
+        expect (contains (Doc::write (Snap::rendered (picked, "phone"))) "Unverified imported snapshot", true)
+        picked
+
+    rejected (session, text, reason) =
+        failed = chosen (requested session, text)
+        expect (Shown::text (Shown::part (Snap::rendered (failed, "phone"), 0), 4), reason)
+        expect (Snap::held (failed, "imported"), Reported::text ())
+        expect (Doc::text (Snap::slice (failed, "phone"), "pick"), TestLit::kStartupAgent)
+        expect (parts failed, 4)
+        expect (contains (Doc::write (Snap::rendered (failed, "phone"))) "Startup", true)
+        expect (contains (Doc::write (Snap::rendered (failed, "phone"))) "Unverified imported snapshot", true)
+        expect (Snap::tickets failed, "")
+        failed
+
+    malformed session =
+        section = original ()
+        duplicate = section(records = listAppend section.records (Flags::record ("agent", vigil::Information)))
+        records = rejected (session, report [Codec::section duplicate], "Evidence contains duplicate identities")
+        areas = rejected (records, report [Codec::section section, Codec::section section], "Evidence contains duplicate identities")
+        missing = rejected (areas, report [JsonObject []], "Evidence section is missing a required field")
+        unknown = JsonObject [Doc::str ("category", "foreign"), Doc::str ("state", "available"), Doc::str ("reason", ""), Doc::num ("observed", 10), JsonMember "records" (JsonArray [])]
+        rejected (missing, report [unknown], "Unknown evidence category")
+
+    (** Retain a selected warning through hostile retries, then accept exactly 8 MB. *)
+    export run () =
+        first = Snap::openWith (Drive::launch ("ios", 0, "[]"), [], Regions::render)
+        imported = chosen (requested first, Reported::text ())
+        expect (Snap::held (imported, "imported"), Reported::text ())
+        expect (parts imported, 3)
+        failed = malformed (selected imported)
+        oversized = padStart (Reported::text ()) 8000001 " " ?: ""
+        expect (byteLength oversized, 8000001)
+        refused = rejected (failed, oversized, "Evidence exceeds storage limit")
+        boundary = padStart (Reported::text ()) 8000000 " " ?: ""
+        expect (byteLength boundary, 8000000)
+        accepted = chosen (requested refused, boundary)
+        expect (Doc::text (Snap::slice (accepted, "phone"), "failure"), "")
+        expect (Snap::held (accepted, "imported"), Reported::text ())
+        expect (parts accepted, 3)
+        expect (Snap::tickets accepted, "")
+        selected accepted
+
+reportValidationSuite () =
+    test ("hostile report retries preserve selected imported warnings and accept the exact storage boundary", \() =>
+        _ = ReportValidation::run ())

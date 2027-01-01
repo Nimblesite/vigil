@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>PayloadCertificateFileName</key><string>vigil-authority.cer</string>
+            <key>PayloadContent</key><data>@CERTIFICATE@</data>
+            <key>PayloadDisplayName</key><string>Vigil local install authority</string>
+            <key>PayloadIdentifier</key><string>local.vigil.security.install.authority.certificate</string>
+            <key>PayloadType</key><string>com.apple.security.root</string>
+            <key>PayloadUUID</key><string>@CERTIFICATE_UUID@</string>
+            <key>PayloadVersion</key><integer>1</integer>
+        </dict>
+    </array>
+    <key>PayloadDescription</key><string>Lets this iPhone install development builds of Vigil from a Mac on the local network. Limited to .local names and private addresses.</string>
+    <key>PayloadDisplayName</key><string>Vigil local install authority</string>
+    <key>PayloadIdentifier</key><string>local.vigil.security.install.authority</string>
+    <key>PayloadType</key><string>Configuration</string>
+    <key>PayloadUUID</key><string>@PROFILE_UUID@</string>
+    <key>PayloadVersion</key><integer>1</integer>
+</dict>
+</plist>

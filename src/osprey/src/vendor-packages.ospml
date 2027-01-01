@@ -1,0 +1,29 @@
+// [SECURITY-PACKAGES-SOURCES-VENDOR]: one bounded public source request per approved run.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Runtime
+
+(** Independent discovery follows the aggregate; the generation guards both completions. *)
+module VendorPackages
+    (** No automatic vendor request occurs during receipt collection or without approval. *)
+    export begin (context, store, section) = match Lists::any (section.records, VendorCurl::candidate)
+        false => PackageNvd::begin (context, store, section)
+        true =>
+            held = Scanning::absorb (context, store, section, [])
+            Flow::ask (Flow::progress (held.stepStore, true, "Reading curl vendor advisories; no installed metadata is sent to curl…"), "package-vendor-curl", VendorCurl::request (), held.writes)
+
+    result (context, store, outcome) = match Flow::collected ([], Packages)
+        Error problem => Runtime::step (Flow::alert (Flow::progress (store, false, "Package check finished"), problem))
+        Success section => match outcome
+            Error problem => PackageNvd::begin (context, store, VendorCurl::failed (section, problem, context.now))
+            Success items => PackageNvd::begin (context, store, VendorCurl::apply (section, items, context.now))
+
+    (** A failed request cannot substitute an empty feed or resolve saved vulnerabilities. *)
+    export failed (context, store, problem) = result (context, store, Error(message = problem))
+
+    (** Only a successful HTTP completion can supply the host-held vendor document. *)
+    export completed (context, store, output) = match Shapes::number (output, "status") && Doc::number (output, "status") == 200
+        false => failed (context, store, "curl vendor HTTP status ${Doc::number (output, "status")}; review connectivity or source service status, then retry")
+        true => result (context, store, VendorCurl::read (perform ui::Slices.fetch "work/vendor-curl"))

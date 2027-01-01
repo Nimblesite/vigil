@@ -1,0 +1,34 @@
+// [SECURITY-PACKAGES-SOURCES]: absence from one source is not remediation proof.
+namespace vigiltests
+
+import vigil::Facts
+import vigil::Findings
+import vigil::Statuses
+
+module PackageResolutionLit
+    export kPackageCves = "package.cves"
+
+(** Synthetic saved advisory and a later single-source absence observation. *)
+module PackageResolution
+    (** A previously reported vulnerability, not a live package claim. *)
+    export affected () = vigil::Evidence(evidenceId = "fixture-package/1", heading = "fixture-package", summary = "Saved vendor advisory fixture", path = "/fixture/1", source = "Vendor fixture", observed = 20, facts = [Facts::fact ("package.check", "affected"), Facts::fact (PackageResolutionLit::kPackageCves, "CVE-2099-0001")], rule = vigil::PackageVulnerability)
+
+(** A single-source absence must retain the original advisory and review state. *)
+packageResolutionSuite () =
+    test ("an aggregate zero-match observation cannot resolve a saved vendor vulnerability", \() =>
+        affected = PackageResolution::affected ()
+        finding = Findings::create (vigil::Packages, affected, 20)
+        // Avoid the upstream record-update/list-literal defect (Osprey #293).
+        absentFacts = Facts::set (Facts::set (affected.facts, "package.check", "no-known-match"), PackageResolutionLit::kPackageCves, "")
+        absent = affected(source = "Homebrew / OSV", observed = 30, facts = absentFacts, rule = vigil::Information)
+        expect (Findings::resolves (vigil::PackageVulnerability, absent), false)
+        after = Findings::reconcile (finding, absent, 30)
+        expect (Statuses::key after.status, "new")
+        expect (after.subject.source, affected.source)
+        expect (Facts::get (after.subject.facts, PackageResolutionLit::kPackageCves), "CVE-2099-0001")
+        expect (after.lastSeen, 20)
+        benign = absent(facts = Facts::set (absent.facts, "disabled", "false"))
+        expect (Findings::resolves (vigil::ProtectionDisabled, benign), true)
+        stillAffected = Findings::reconcile (finding, affected(observed = 30), 30)
+        expect (Statuses::key stillAffected.status, "new")
+        expect (stillAffected.lastSeen, 30))

@@ -1,0 +1,24 @@
+// [SECURITY-INTEGRITY-CHECK]: a receipt describes the inputs actually compared.
+namespace vigil
+
+import ui::Pick
+import ui::Ui
+
+(** File comparison evidence kept separate from later baseline edits. *)
+module IntegrityDetails
+    stamp seconds = Pick::either (seconds > 0, Shared::local seconds, "Not recorded")
+
+    comparison (observed, prior) = match listGet (Integrity::baselineFor (prior, observed)) 0
+        Error _ => [Ui::pair ("Comparison result", "No recorded comparison baseline"), Ui::caption "Record this observation as a baseline, then choose the file again to compare."]
+        Success baseline => [Ui::pair ("Comparison result", Pick::either (baseline.sha256 == observed.sha256, "Content matches recorded baseline", "Content differs from recorded baseline")), Ui::pair ("Baseline SHA-256", baseline.sha256), Ui::pair ("Baseline recorded", stamp baseline.recorded)]
+
+    facts (observed, prior) = listConcat [
+        Ui::pair ("Method", "Native fingerprint capability · SHA-256 comparison"),
+        Ui::pair ("Subject", observed.baselinePath), Ui::pair ("Observed SHA-256", observed.sha256),
+        Ui::pair ("Bytes read", toString observed.bytes), Ui::pair ("Check completed", stamp observed.recorded),
+    ] (listConcat (comparison (observed, prior)) [Ui::caption "Hash equality establishes equality to the recorded observation. Verify the baseline’s origin before trusting it.", Guidebook::help ("About file comparisons", "workflows")])
+
+    (** Only completed observations have a disclosure; expanding it starts no I/O. *)
+    export view prints = match listGet prints.observedPrint 0
+        Error _ => []
+        Success observed => [Ui::disclosure ("Checks performed", (Watch::query ()).checksOpen, Acts::turn CheckDetailsOpen, facts (observed, prints.comparedPrint))]

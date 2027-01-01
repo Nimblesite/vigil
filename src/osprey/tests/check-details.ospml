@@ -1,0 +1,86 @@
+// [SECURITY-CHECK-PROVENANCE]: real inspection events, synthetic capabilities only.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+
+(** Assertions on the inspection receipt, independently from its human explanation. *)
+module CheckProof
+    (** Open the real disclosure through its framework binding. *)
+    export open (session, region, post) =
+        children = Doc::items (Doc::field (Snap::rendered (session, region), "children"))
+        control = listGet children (satSub (length children) 1) ?: JsonNull
+        expect (Doc::text (control, "kind"), "disclosure")
+        opened = post (session, Drive::turned (region, Snap::revision (session, region), Doc::number (control, "event"), true))
+        expect (Doc::flag (Snap::slice (opened, "query"), "checksOpen"), true)
+        expect (Snap::tickets opened, "")
+        opened
+
+    (** A completed check must retain its actual execution evidence. *)
+    export verified done =
+        opened = open (done, "detail", Snap::step)
+        shown = Doc::write (Snap::rendered (opened, "detail"))
+        expect (contains shown "Signature validated", true)
+        expect (contains shown "/usr/bin/codesign", true)
+        expect (contains shown "Vulnerability database", true)
+        expect (contains shown "NIST NVD CVE API 2.0", true)
+        expect (contains shown "No published CVE lists this version", true)
+        expect (contains shown "cpe:2.3:a:apple:safari:18.0", true)
+        expect (contains shown "Source version", true)
+        expect (contains shown "Not recorded", true)
+        expect (Facts::get ((Verified::safari done).facts, "check.signature.exit"), "0")
+        expect (Facts::get ((Verified::safari done).facts, "check.signature.completed"), "1700000006")
+        expect (contains shown "Vulnerability scan passed", false)
+
+    (** Select the actual internal warning row; the production package route stays hidden. *)
+    export package () =
+        asked = SourceComponent::asked ()
+        done = SourceComponent::post (asked, Drive::completed ("scan:1:package-check", "{\"status\":1,\"stderr\":\"\"}"), PackageRun::affected ())
+        record = Snap::record (done, vigil::Packages, 0)
+        rows = Snap::rendered (done, TestLit::kObservationInventory)
+        selected = SourceComponent::post (done, Drive::chose (TestLit::kObservationInventory, Snap::revision (done, TestLit::kObservationInventory), Doc::number (rows, "event"), record.evidenceId), "")
+        expect (Doc::text (Snap::slice (selected, "focus"), "picked"), record.evidenceId)
+        selected
+
+(** A signature inspection exposes what actually ran, rather than a generic pass. *)
+signatureCheckDetailsCase () =
+    test ("selected app check details distinguish unperformed failed and verified evidence", \() =>
+        picked = Verified::picked ()
+        before = Doc::write (Snap::rendered (picked, "detail"))
+        expect (contains before "Safari", true)
+        expect (contains before "Checks performed", true)
+        // [SECURITY-APPS-VULNERABILITIES]: the list appears only after checks, so its first state is positive evidence.
+        expect (contains before "Signature valid", true)
+        expect (contains before "No NVD CVE for 18.0", true)
+        expect (contains before "Not checked", false)
+        failed = Verified::checked (picked, 1, "Synthetic signature rejection")
+        failure = Doc::write (Snap::rendered (failed, "detail"))
+        expect (contains failure "Signature verification did not succeed", true)
+        expect (contains failure "Check result", true)
+        expect (Facts::get ((Verified::safari failed).facts, "check.signature.result"), "failed")
+        CheckProof::verified (Verified::entitled (picked, "{\"com.apple.security.app-sandbox\":true}")))
+
+packageCheckDetailsCase () =
+    test ("package check detail names its actual database and missing source provenance", \() =>
+        picked = CheckProof::package ()
+        opened = CheckProof::open (picked, "observation-detail", ObservationComponent::post)
+        shown = Doc::write (Snap::rendered (opened, "observation-detail"))
+        expect (contains shown "Checks performed", true)
+        expect (contains shown "Vulnerability database", true)
+        expect (contains shown "OSV", true)
+        expect (contains shown "CVE-2023-38545", true)
+        expect (contains shown "Source version", true)
+        expect (contains shown "Not recorded", true)
+        expect (contains shown "Independent sources", false)
+        expect (contains shown "Advisory source", true)
+        expect (contains shown "establishes safety", false)
+        component = Doc::write (Snap::rendered (picked, TestLit::kObservationComponent))
+        expect (contains component "Observations only", true)
+        expect (contains component "Homebrew formula vulnerability reports", true)
+        delivered = Doc::write (Snap::rendered (picked, TestLit::kInvestigation))
+        expect (contains delivered "Homebrew formula vulnerability reports", false))
+
+(** Register both provenance workflows. *)
+checkDetailsSuite () =
+    signatureCheckDetailsCase ()
+    packageCheckDetailsCase ()

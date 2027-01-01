@@ -1,0 +1,36 @@
+// Implements [SECURITY-VERIFICATION] and [UI-TESTING]: the bug-hunting entry.
+// `osprey hunt` explores a program from its entry with symbolic standard input
+// (Osprey plan 0034), so this entry starts Vigil on the Mac with nothing held
+// and dispatches up to three lines of standard input as host events through
+// the real update, printing every envelope. It is also a plain driver:
+// `printf '%s\n' "$event" | osprey src/osprey/hunt --run`. Nothing here touches a
+// device: every host-held slice answers empty.
+namespace hunt
+
+import ui::Doc
+import vigil::Envelope
+import vigil::Launch
+import vigil::Palette
+import vigil::Regions
+import vigil::Restore
+import vigil::Slices
+import vigil::Update
+
+(** The launch context the hunt starts from: a Mac, UTC, a test home folder and no arguments. *)
+context () = "{\"now\":1700000000,\"offset\":0,\"platform\":\"macos\",\"home\":\"/Users/test\",\"arguments\":[]}"
+
+(** Dispatches one event against the state `carried` from the previous envelope, prints the envelope and returns the state it carries. *)
+step (carried, event) =
+    envelope = Envelope::dispatch (carried, event, Update::update, Regions::render, Slices::save, Restore::store)
+    print envelope
+    Doc::text (Doc::parse envelope, "state")
+
+(** Starts Vigil and feeds it up to three events from standard input, one per line. *)
+run () =
+    handle ui::Slices
+        fetch _ => ""
+    first = Envelope::start (context (), Launch::init, Regions::render, Slices::save, Palette::theme ())
+    print first
+    foldList ([input (), input (), input ()], Doc::text (Doc::parse first, "state"), \(carried, event) => step (carried, event))
+
+_ = run ()

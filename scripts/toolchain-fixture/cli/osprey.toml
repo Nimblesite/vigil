@@ -1,0 +1,5 @@
+[project]
+name = "vigil-toolchain-cli"
+source_roots = ["."]
+default_namespace = "app"
+entry = "main.ospml"

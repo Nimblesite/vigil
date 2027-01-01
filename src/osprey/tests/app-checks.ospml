@@ -1,0 +1,172 @@
+// [SECURITY-APPS-VULNERABILITIES]: the Apps list stays hidden until every app
+// is checked; one approval runs codesign for each app, then NIST NVD for
+// macOS and each app with a reviewed identity, six seconds apart. Each
+// outcome is recorded as positive evidence. Driven through the real
+// start/dispatch path; nothing here touches a device or the network.
+namespace vigiltests
+
+import ui::Doc
+import ui::Lists
+import vigil::AppChecks
+import vigil::Facts
+import vigil::Rules
+
+module AppChecksLit
+    export kApplicationsBrokenApp = "/Applications/Broken.app"
+    export kApplicationsFirefoxApp = "/Applications/Firefox.app"
+    export kChecksRequired = "Checks required"
+    export kCpe23 = "cpe:2.3:a:apple:safari:18.0"
+
+(** The six-app check walked through every outcome, one completion at a time. *)
+module Walk
+    (** The gate approved and run: the macOS version is asked for. *)
+    export started () =
+        opened = AppInventory::opened ()
+        // [SECURITY-COVERAGE-HONESTY]: before any check, no app list, verdict or success badge.
+        expect (AppRun::shows (opened, TestLit::kInvestigation, AppChecksLit::kChecksRequired), true)
+        expect (AppRun::shows (opened, TestLit::kInvestigation, "6 apps collected and not yet checked"), true)
+        expect (AppRun::shows (opened, TestLit::kInvestigation, "services.nvd.nist.gov"), true)
+        expect (AppRun::shows (opened, TestLit::kInvestigation, "Safari"), false)
+        expect (AppRun::shows (opened, "inventory", "Safari"), false)
+        expect (AppRun::shows (opened, "detail", "Observed evidence"), false)
+        expect (AppRun::shows (opened, TestLit::kInvestigation, "\"label\":\"Check apps for known vulnerabilities\",\"symbol\":\"checkmark.shield\",\"role\":\"prominent\",\"enabled\":false"), true)
+        approved = AppRun::approved opened
+        expect (Doc::flag (Snap::slice (approved, "query"), "consent"), true)
+        asked = AppRun::run approved
+        // [SECURITY-COLLECTORS-COMPLETIONS]: the check owns a fresh generation; approval lasts one run.
+        expect (Snap::generation asked, satAdd (Snap::generation approved) 1)
+        expect (Snap::tickets asked, "scan:${Snap::generation asked}:check-os")
+        expect (Doc::text (Snap::request asked, "executable"), "/usr/bin/sw_vers")
+        expect (join (Doc::texts (Snap::request asked, "arguments")) " ", "-productVersion")
+        expect (Doc::flag (Snap::slice (asked, "query"), "consent"), false)
+        expect (Snap::busy asked, true)
+        expect (Snap::progress asked, "Reading the macOS version…")
+        asked
+
+    (** macOS read, paced and checked: one applicable, known-exploited CVE; a platform-only Git CVE is excluded. *)
+    export macos session =
+        paced = AppRun::ok (session, "check-os", "26.7.1\n")
+        expect (Snap::tickets paced, "scan:${Snap::generation session}:check-pace")
+        expect (Doc::text (Snap::request paced, "executable"), "/bin/sleep")
+        expect (join (Doc::texts (Snap::request paced, "arguments")) " ", "6")
+        expect (Snap::progress paced, "macOS: waiting six seconds between NVD requests, as NVD asks…")
+        asked = AppRun::ok (paced, "check-pace", "")
+        expect (Snap::tickets asked, "scan:${Snap::generation session}:check-nvd")
+        expect (Doc::text (Snap::request asked, "method"), "GET")
+        expect (Doc::text (Snap::request asked, "url"), "https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:o:apple:macos&noRejected&resultsPerPage=200&startIndex=0")
+        expect (Walk::fact (asked, "macos", "app.cpe"), "cpe:2.3:o:apple:macos:26.7.1")
+        expect (Doc::number (Snap::request asked, "limit"), 8000000)
+        expect (Doc::number (Snap::request asked, "timeout"), 60000)
+        expect (Doc::text (Snap::request asked, "slice"), "work/nvd")
+        AppRun::page (paced, NvdPage::macos ())
+
+    (** Broken's signature fails, Calculator is built in, Firefox is clear and Odd has no comparable version. *)
+    export early session =
+        verifying = session
+        expect (Snap::tickets verifying, "scan:${Snap::generation session}:check-verify")
+        expect (join (Doc::texts (Snap::request verifying, "arguments")) " ", "--verify --deep --strict /Applications/Broken.app")
+        expect (Doc::number (Snap::request verifying, "timeout"), 60000)
+        expect (Snap::progress verifying, "Checking 1 of 6: Broken…")
+        broken = Snap::ran (verifying, TestLit::kCheckVerify, 1, "", "a sealed resource is missing or invalid")
+        expect (join (Doc::texts (Snap::request broken, "arguments")) " ", "--verify --deep --strict /System/Applications/Calculator.app")
+        reading = AppRun::ok (broken, TestLit::kCheckVerify, "")
+        expect (Snap::tickets reading, "scan:${Snap::generation session}:check-entitlements")
+        expect (join (Doc::texts (Snap::request reading, "arguments")) " ", "-d --entitlements - --xml /System/Applications/Calculator.app")
+        calculator = AppRun::ok (reading, "check-entitlements", "{\"com.apple.security.app-sandbox\":true}")
+        expect (Snap::progress calculator, "Checking 3 of 6: Firefox…")
+        firefox = AppRun::page (AppRun::signed (calculator, "null"), NvdPage::empty ())
+        expect (Snap::progress firefox, "Checking 4 of 6: Odd…")
+        Snap::ran (AppRun::ok (firefox, TestLit::kCheckVerify, ""), "check-entitlements", 1, "", "no entitlement blob")
+
+    (** Safari takes two NVD pages; Tool has no reviewed identity, and the check finishes and saves. *)
+    export late session =
+        first = AppRun::page (AppRun::signed (session, "{\"com.apple.security.app-sandbox\":true}"), NvdPage::safariFirst ())
+        expect (Snap::tickets first, "scan:${Snap::generation session}:check-pace")
+        second = AppRun::ok (first, "check-pace", "")
+        expect (Doc::text (Snap::request second, "url"), AppRun::address (AppChecksLit::kCpe23, 1))
+        tool = AppRun::page (first, NvdPage::safariSecond ())
+        expect (Snap::progress tool, "Checking 6 of 6: Tool…")
+        done = AppRun::signed (tool, "null")
+        expect (Snap::tickets done, "save:latest,save:findings")
+        expect (Snap::busy done, false)
+        expect (Snap::progress done, "App checks completed at 22:13:26")
+        done
+
+    (** The whole walk from the gate to the saved, checked section. *)
+    export finished () = late (early (macos (started ())))
+
+    (** The checked record for `id`. *)
+    export record (session, id) = match Snap::section (session, vigil::Apps)
+        Success section => match Lists::find (section.records, \item => item.evidenceId == id)
+            Success found => found
+            Error _ => Flags::record ("missing", vigil::Unassessed)
+        Error _ => Flags::record ("missing", vigil::Unassessed)
+
+    (** The fact `key` of record `id`. *)
+    export fact (session, id, key) = Facts::get ((record (session, id)).facts, key)
+
+appCheckOutcomes () =
+    // [SECURITY-APPS-VULNERABILITIES-NVD]: applicability comes from each CVE's own configurations; every outcome names what was checked.
+    test ("approved app checks verify every signature and record each app's NVD outcome as positive evidence", \() =>
+        done = Walk::finished ()
+        expect (Snap::summary (done, vigil::Apps), "partial:7")
+        expect (contains (Snap::reason (done, vigil::Apps)) "Readable standard application folders. App checks: codesign verified signatures locally; NIST NVD CVE API 2.0 checked macOS", true)
+        expect (contains (Snap::reason (done, vigil::Apps)) "2 with CVEs listed for their installed version; 1 with none listed; 2 without a reviewed NVD identity; 1 with versions NVD cannot compare; 1 whose signature did not validate; 0 without authenticated publisher/version; 0 failed.", true)
+        expect ((Snap::record (done, vigil::Apps, 0)).evidenceId, AppChecks::system)
+        expect (Walk::fact (done, "macos", "app.check"), "affected")
+        expect (Walk::fact (done, "macos", "app.cpe"), "cpe:2.3:o:apple:macos:26.7.1")
+        expect (Walk::fact (done, "macos", "app.cves"), "CVE-2026-10001 (HIGH)")
+        expect (Walk::fact (done, "macos", "app.exploited"), "CVE-2026-10001")
+        expect (Walk::fact (done, "macos", "app.candidates"), "2")
+        expect (Walk::fact (done, "macos", "app.nvdTime"), "2026-10-27T00:00:00.000")
+        expect (Walk::fact (done, "macos", "app.database"), "NIST NVD CVE API 2.0")
+        expect (Walk::fact (done, "macos", "rule.source"), "https://nvd.nist.gov/vuln/detail/CVE-2026-10001")
+        expect (Rules::key (Walk::record (done, "macos")).rule, "app-vulnerability")
+        expect ((Walk::record (done, "macos")).summary, "Version 26.7.1 · Apple’s built-in apps ship with this release NIST NVD lists 1 CVEs whose vulnerable configurations include this version (highest HIGH; known exploited per CISA KEV: CVE-2026-10001). Update it.")
+        expect (Walk::fact (done, TestLit::kApplicationsSafariApp, "app.cves"), "CVE-2026-20001 (CRITICAL)")
+        expect (Walk::fact (done, TestLit::kApplicationsSafariApp, "app.highest"), "CRITICAL")
+        expect (Walk::fact (done, TestLit::kApplicationsSafariApp, "app.query"), AppRun::address (AppChecksLit::kCpe23, 0))
+        expect (Walk::fact (done, TestLit::kApplicationsSafariApp, "app.next"), "2")
+        expect (Walk::fact (done, AppChecksLit::kApplicationsFirefoxApp, "app.check"), "clear")
+        expect (Walk::fact (done, AppChecksLit::kApplicationsFirefoxApp, "app.candidates"), "0")
+        expect (Rules::key (Walk::record (done, AppChecksLit::kApplicationsFirefoxApp)).rule, "sandbox-exposure")
+        expect (Walk::fact (done, "/System/Applications/Calculator.app", "app.check"), "unlisted")
+        expect (Walk::fact (done, "/System/Applications/Calculator.app", "app.cpe"), "")
+        expect (Walk::fact (done, AppChecksLit::kApplicationsBrokenApp, "app.check"), "unverified")
+        expect (Walk::fact (done, AppChecksLit::kApplicationsBrokenApp, "signing"), "unverified")
+        expect (Rules::key (Walk::record (done, AppChecksLit::kApplicationsBrokenApp)).rule, "signature-review")
+        expect (Walk::fact (done, "/Applications/Odd.app", "app.check"), "unversioned")
+        expect (Walk::fact (done, "/Applications/Odd.app", "sandbox"), "unknown")
+        expect (Walk::fact (done, "/Applications/Tool.app", "app.check"), "unlisted")
+        expect ((Walk::record (done, "/Applications/Tool.app")).summary, "Version 2.1 · com.example.tool Vigil has no reviewed NVD mapping for this app: a coverage limitation, not a security finding.")
+        expect (length (Snap::findings done) >= 4, true))
+
+    // [SECURITY-COVERAGE-HONESTY] [DESIGN-STATUS]: once checked, each row says what was verified and what NVD lists.
+    test ("the checked Apps list shows each outcome in words and opens the full check receipt", \() =>
+        done = Walk::finished ()
+        expect (AppRun::shows (done, TestLit::kInvestigation, AppChecksLit::kChecksRequired), false)
+        AppRun::require (done, TestLit::kInvestigation, "Observations only")
+        forEachList ["1 CVEs listed for 26.7.1", "Known exploited (CISA KEV)", "No NVD CVE for 152.0.6", "No reviewed NVD identity", "Version not comparable", "Signature valid", "Signature did not validate"] (\text => AppRun::require (done, "inventory", text))
+        expect (AppRun::shows (done, "inventory", "Covered by the macOS check"), false)
+        expect (AppRun::shows (done, "inventory", "Not checked"), false)
+        picked = CheckProof::open (Snap::chose (done, "inventory", 0, TestLit::kApplicationsSafariApp), "detail", Snap::step)
+        forEachList ["Applicable CVEs", "CVE-2026-20001 (CRITICAL)", AppChecksLit::kCpe23, "NVD candidates evaluated", "Known vulnerability in this version", "Update the app from the App Store"] (\text => AppRun::require (picked, "detail", text))
+        expect (AppRun::shows (picked, "detail", "\"label\":\"app.cves\""), false)
+        reviewing = Snap::chose (picked, "sidebar", 0, "review")
+        AppRun::require (reviewing, "review", "Known vulnerability in this version"))
+
+    // [SECURITY-APPS-VULNERABILITIES]: a new run clears every outcome first, so the list hides again until it finishes.
+    test ("running the check again hides the list and restores each app's inventory line", \() =>
+        again = AppRun::run (AppRun::approved (Walk::finished ()))
+        expect (Snap::tickets again, "scan:${Snap::generation again}:check-os")
+        expect (AppRun::shows (again, TestLit::kInvestigation, AppChecksLit::kChecksRequired), true)
+        // Restarting checks cannot upgrade the prior incomplete assessment.
+        expect (Snap::summary (again, vigil::Apps), "partial:6")
+        expect ((Walk::record (again, TestLit::kApplicationsSafariApp)).summary, "Version 18.0 · com.apple.Safari")
+        expect (Walk::fact (again, TestLit::kApplicationsSafariApp, "app.check"), "")
+        expect (Walk::fact (again, "macos", "app.check"), ""))
+
+appCheckSuite () =
+    appCheckOutcomes ()
+    appCheckFailures ()
+    nvdEvaluationSuite ()

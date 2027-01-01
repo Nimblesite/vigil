@@ -1,0 +1,257 @@
+// Implements [SECURITY-COLLECTORS], [SECURITY-COLLECTORS-IDENTITY],
+// [SECURITY-COLLECTORS-NETWORK], [SECURITY-COVERAGE] and [SECURITY-PRIVACY]:
+// a Mac launch collects every area in turn through bounded capabilities,
+// names what it could not read, saves and archives the snapshot, keeps the
+// previous one as the comparison point and reconciles review items across
+// snapshots. Driven through the real start/dispatch path; the driver holds
+// the slices the host would hold between steps. Nothing here touches a device.
+namespace vigiltests
+
+import ui::Doc
+import ui::Lists
+import ui::Requests
+import vigil::Areas
+import vigil::Codec
+import vigil::Coverages
+import vigil::Flow
+import vigil::Regions
+
+(** A session: the latest envelope and every host-held slice written so far or planted as a fixture. *)
+type Session =
+    snapEnvelope : Json
+    snapHeld : List<ui::SliceWrite>
+
+(** Drives one Mac session across many dispatches, holding the slices the host would hold ([UI-TESTING]). *)
+module Snap
+    lookup (held, key) = match Lists::find (held, \write => write.sliceKey == key)
+        Success write => write.sliceText
+        Error _ => ""
+
+    put (held, key, text) = listAppend (filterList (held, \write => write.sliceKey != key)) (Requests::write (key, text))
+
+    merge (held, envelope) =
+        slices = foldList (Doc::items (Doc::field (envelope, "slices")), held, \(kept, item) => put (kept, Doc::text (item, "key"), Doc::text (item, "text")))
+        foldList (Doc::items (Doc::field (envelope, "patches")), slices, \(kept, item) => put (kept, "test-region/${Doc::text (item, "key")}", Doc::write (Doc::field (item, "node"))))
+
+    (** The session after delivering `event`; the slices the envelope writes are held for later fetches. *)
+    export step (session, event) = match lookup (session.snapHeld, "test/app-components") == "yes"
+        true => stepWith (session, event, ObservationComponent::appsRender)
+        false => stepWith (session, event, Regions::render)
+
+    (** Dispatch with a component composition, retaining every real host slice write. *)
+    export stepWith (session, event, render) =
+        envelope = Drive::deliverWith (session.snapEnvelope, event, \key => lookup (session.snapHeld, key), render)
+        Session(snapEnvelope = envelope, snapHeld = merge (session.snapHeld, envelope))
+
+    (** Start a component composition with explicit synthetic host-held slices. *)
+    export openWith (context, held, render) =
+        base = Session(snapEnvelope = JsonNull, snapHeld = held)
+        opened = Drive::openWith (context, \key => lookup (base.snapHeld, key), render)
+        Session(snapEnvelope = opened, snapHeld = merge (base.snapHeld, opened))
+
+    (** The last region node retained by the test host, including unpatched regions. *)
+    export rendered (session, key) = match Drive::node (session.snapEnvelope, key)
+        JsonNull => Doc::parse (lookup (session.snapHeld, "test-region/${key}"))
+        current => current
+
+    (** The session with `text` held under `key`, as the host holds a capability's bulk result. *)
+    export hold (session, key, text) = session(snapHeld = put (session.snapHeld, key, text))
+
+    (** The text the host holds under `key`. *)
+    export held (session, key) = lookup (session.snapHeld, key)
+
+    (** The Mac after a launch that found nothing saved: its first scan has asked for the application folders. *)
+    export launched () =
+        first = Session(snapEnvelope = Drive::started "macos", snapHeld = [])
+        loads = [Drive::completed (TestLit::kLoadFindings, TestLit::kFoundFalse), Drive::completed (TestLit::kLoadBaselines, TestLit::kFoundFalse), Drive::completed (TestLit::kLoadHistory, "{\"names\":[]}"), Drive::completed ("load:latest", TestLit::kFoundFalse)]
+        foldList (loads, first, \(session, event) => step (session, event))
+
+    (** The store the latest envelope carries. *)
+    export store session = Drive::store session.snapEnvelope
+
+    (** The slice `name` of the store. *)
+    export slice (session, name) = Doc::field (store session, name)
+
+    (** The scan generation the store carries. *)
+    export generation session = Doc::number (slice (session, "scan"), "generation")
+
+    (** The tickets the latest envelope asked for. *)
+    export tickets session = Drive::tickets session.snapEnvelope
+
+    (** The first request of the latest envelope. *)
+    export request session = Assisted::request session.snapEnvelope
+
+    (** The session after the current scan's `stage` completed with `result`. *)
+    export done (session, stage, result) = step (session, Drive::completed ("scan:${generation session}:${stage}", result))
+
+    (** The session after the current scan's `stage` failed with `error`. *)
+    export broke (session, stage, error) = step (session, Drive::failed ("scan:${generation session}:${stage}", error))
+
+    (** The session after `stage`'s directory listing completed with `paths` held under `work/listing`. *)
+    export listed (session, stage, paths) = done (hold (session, "work/listing", "{\"paths\":[${join paths ","}]}"), stage, "{}")
+
+    (** The session after `stage`'s command exited `status` with `stdout` held under `work/run`. *)
+    export ran (session, stage, status, stdout, stderr) = done (hold (session, "work/run", stdout), stage, "{\"status\":${status},\"stderr\":${Mac::quoted stderr}}")
+
+    (** The session after `stage`'s file reads completed with `files` held under `slice`. *)
+    export read (session, stage, key, files) = done (hold (session, key, "{\"files\":[${join files ","}]}"), stage, "{}")
+
+    (** The section the host holds for `area`. *)
+    export section (session, area) = Codec::held (held (session, Flow::section (Areas::key area)))
+
+    (** A section's coverage key, record count and reason, or `missing`. *)
+    export told found = match found
+        Success item => "${Coverages::key item.coverage}:${length item.records}:${item.reason}"
+        Error _ => "missing"
+
+    (** `area`'s coverage key and record count, or `missing`. *)
+    export summary (session, area) = match section (session, area)
+        Success item => "${Coverages::key item.coverage}:${length item.records}"
+        Error _ => "missing"
+
+    (** `area`'s collection reason, or "". *)
+    export reason (session, area) = match section (session, area)
+        Success item => item.reason
+        Error _ => ""
+
+    (** Record `index` of `area`'s section, or a `missing` record. *)
+    export record (session, area, index) = match section (session, area)
+        Success item => listGet item.records index ?: Flags::record ("missing", vigil::Unassessed)
+        Error _ => Flags::record ("missing", vigil::Unassessed)
+
+    (** The status line of collection. *)
+    export progress session = Doc::text (slice (session, "activity"), "progress")
+
+    (** Whether collection is running. *)
+    export busy session = Doc::flag (slice (session, "activity"), "busy")
+
+    (** The queued alerts, joined by `;`. *)
+    export alerts session = join (Doc::texts (slice (session, "activity"), "alerts")) ";"
+
+    (** The saved review items. *)
+    export findings session = Doc::items (Doc::field (slice (session, "review"), "findings"))
+
+    (** The revision region `key` was last drawn at, from the state's signal frames. *)
+    export revision (session, key) = match Lists::find (Doc::items (Doc::field (Doc::parse (Doc::text (session.snapEnvelope, "state")), "frames")), \frame => Doc::text (frame, "key") == key)
+        Success frame => Doc::number (frame, "revision")
+        Error _ => 0
+
+    (** The session after choosing `key` on control `ordinal` of `region`, as last drawn. *)
+    export chose (session, region, ordinal, key) = step (session, Drive::chose (region, revision (session, region), ordinal, key))
+
+    (** The session after tapping control `ordinal` of `region`, as last drawn. *)
+    export tapped (session, region, ordinal) = step (session, Drive::tap (region, revision (session, region), ordinal))
+
+    (** The ordinal of the control in `region` whose `member` reads `value`, as last drawn, or -1 when none does. *)
+    export eventOf (session, region, member, value) =
+        text = Doc::write (rendered (session, region))
+        found = drop text (indexOf text "\"${member}\":${Mac::quoted value}" ?: byteLength text)
+        tail = drop found (satAdd (indexOf found "\"event\":" ?: byteLength found) 8)
+        parseInt (take tail (indexOf tail "}" ?: 0)) ?: 0 - 1
+
+    (** The session after tapping toolbar control `index` of the investigation page. *)
+    export toolbar (session, index) =
+        // A hidden area has no controls; use a delivered screen's real ones.
+        page = match Doc::text (rendered (session, TestLit::kInvestigation), "title") == "Choose a check"
+            true => chose (session, "sidebar", 0, "protection")
+            false => session
+        control = listGet (Doc::items (Doc::field (rendered (page, TestLit::kInvestigation), "toolbar"))) index ?: JsonNull
+        step (page, Drive::tap (TestLit::kInvestigation, revision (page, TestLit::kInvestigation), Doc::number (control, "event")))
+
+(** Host results for one Mac as its folders, commands and files would report them, and the stages they drive. *)
+module Mac
+    (** One directory entry as the host lists it. *)
+    export entry (name, path, directory, link, hidden) = "{\"name\":\"${name}\",\"path\":\"${path}\",\"directory\":${directory},\"link\":${link},\"hidden\":${hidden}}"
+
+    (** A folder the host listed. *)
+    export folder (path, entries) = "{\"path\":\"${path}\",\"error\":\"\",\"missing\":false,\"truncated\":false,\"entries\":[${join entries ","}]}"
+
+    (** A folder that does not exist. *)
+    export missing path = "{\"path\":\"${path}\",\"error\":\"\",\"missing\":true,\"truncated\":false,\"entries\":[]}"
+
+    (** A folder the host could not read. *)
+    export denied (path, error) = "{\"path\":\"${path}\",\"error\":\"${error}\",\"missing\":false,\"truncated\":false,\"entries\":[]}"
+
+    (** A property list the host read: its selected keys as JSON and the keys that matched the suffixes. *)
+    export plist (path, values, suffixed) = "{\"path\":\"${path}\",\"error\":\"\",\"values\":${values},\"suffixed\":[${suffixed}]}"
+
+    (** A file the host could not read. *)
+    export unreadable (path, error) = "{\"path\":\"${path}\",\"error\":\"${error}\"}"
+
+    (** `text` as a JSON string literal. *)
+    export quoted text = jsonQuote text ?: "null"
+
+    (** A text file the host read. *)
+    export text (path, content) = "{\"path\":\"${path}\",\"error\":\"\",\"text\":${quoted content}}"
+
+    (** The application folders: Safari, a Utilities folder, an alias and a file; the system folder is missing and the user's folder unreadable. *)
+    export appRoots () = [folder ("/Applications", [entry ("Safari.app", TestLit::kApplicationsSafariApp, true, false, false), entry ("Utilities", "/Applications/Utilities", true, false, false), entry ("Alias.app", "/Applications/Alias.app", true, true, false), entry ("README.txt", "/Applications/README.txt", false, false, false)]), missing "/System/Applications", denied ("/Users/test/Applications", "Operation not permitted")]
+
+    (** The Utilities subfolder holds Terminal. *)
+    export utilities () = [folder ("/Applications/Utilities", [entry ("Terminal.app", "/Applications/Utilities/Terminal.app", true, false, false)])]
+
+    (** Safari's property list reads; Terminal's cannot be read. *)
+    export appPlists () = [plist ("/Applications/Safari.app/Contents/Info.plist", "{\"CFBundleShortVersionString\":\"18.0\",\"CFBundleIdentifier\":\"com.apple.Safari\"}", "\"NSCameraUsageDescription\""), unreadable ("/Applications/Utilities/Terminal.app/Contents/Info.plist", "Permission denied")]
+
+    (** `ps` output in UTC: launchd, Safari and a helper no application matches. *)
+    export psLines () = "1 0 Thu Oct 23 11:42:01 2026 /sbin/launchd\n500 1 Thu Oct 23 11:45:30 2026 /Applications/Safari.app/Contents/MacOS/Safari\n42 1 Thu Oct 23 09:00:00 2026 /usr/libexec/helper\n"
+
+    (** The running applications: Safari frontmost and launched within a second after its process, launchd matched from just before, and one nothing matches. *)
+    export running () = "[{\"pid\":500,\"launched\":1792755930.4,\"active\":true,\"hidden\":false,\"policy\":\"regular\"},{\"pid\":1,\"launched\":1792755720.7,\"active\":false,\"hidden\":true,\"policy\":\"prohibited\"},{\"pid\":777,\"launched\":1.0,\"active\":false,\"hidden\":false,\"policy\":\"regular\"}]"
+
+    (** The launch folders: four plists and a note in the user's agents; the system agents are missing and the daemons unreadable. *)
+    export launchRoots () = [folder ("/Users/test/Library/LaunchAgents", [entry ("com.example.agent.plist", "/Users/test/Library/LaunchAgents/com.example.agent.plist", false, false, false), entry ("com.good.plist", "/Users/test/Library/LaunchAgents/com.good.plist", false, false, false), entry ("broken.plist", "/Users/test/Library/LaunchAgents/broken.plist", false, false, false), entry ("empty.plist", "/Users/test/Library/LaunchAgents/empty.plist", false, false, false), entry ("notes.txt", "/Users/test/Library/LaunchAgents/notes.txt", false, false, false)]), missing "/Library/LaunchAgents", denied ("/Library/LaunchDaemons", "Operation not permitted")]
+
+    (** The launch plists: an agent running `program`, a good item, one unreadable and one without a label. *)
+    export launchPlists program = [plist ("/Users/test/Library/LaunchAgents/com.example.agent.plist", "{\"Label\":\"com.example.agent\",\"ProgramArguments\":[\"${program}\",\"-d\"],\"RunAtLoad\":true}", ""), plist ("/Users/test/Library/LaunchAgents/com.good.plist", "{\"Label\":\"com.good\",\"Program\":\"/usr/local/bin/good\"}", ""), unreadable ("/Users/test/Library/LaunchAgents/broken.plist", "Permission denied"), plist ("/Users/test/Library/LaunchAgents/empty.plist", "{}", "")]
+
+    (** The home folder: a dotfile, a folder flagged hidden and an ordinary folder. *)
+    export home () = [folder ("/Users/test", [entry (".zshrc", "/Users/test/.zshrc", false, false, false), entry ("Library", "/Users/test/Library", true, false, true), entry ("Documents", "/Users/test/Documents", true, false, false)])]
+
+    (** The Cellar: four formulae, and no Intel Cellar. *)
+    export cellars () = [folder ("/opt/homebrew/Cellar", mapList (["jq", "node", "ripgrep", "wget"], \name => entry (name, "/opt/homebrew/Cellar/${name}", true, false, false))), missing "/usr/local/Cellar"]
+
+    keg (name, version) = folder ("/opt/homebrew/Cellar/${name}", [entry (version, "/opt/homebrew/Cellar/${name}/${version}", true, false, false)])
+
+    (** One keg per formula. *)
+    export kegs () = [keg ("jq", "1.7.1"), keg ("node", "22.1.0"), keg ("ripgrep", "14.1.0"), keg ("wget", "1.24.5")]
+
+    receiptPath (name, version) = "/opt/homebrew/Cellar/${name}/${version}/INSTALL_RECEIPT.json"
+
+    (** The receipts: jq from a bottle of unknown status, node installed by request, ripgrep's malformed and wget's unreadable. *)
+    export receipts () = [text (receiptPath ("jq", "1.7.1"), "{\"source\":{\"tap\":\"homebrew/core\"},\"installed_on_request\":true,\"poured_from_bottle\":null}"), text (receiptPath ("node", "22.1.0"), "{\"source\":{\"tap\":\"homebrew/core\"},\"installed_on_request\":\"yes\",\"poured_from_bottle\":false}"), text (receiptPath ("ripgrep", "14.1.0"), "{}"), unreadable (receiptPath ("wget", "1.24.5"), "No such file or directory")]
+
+    (** The session once the apps area is collected: the roots, the Utilities subfolder, then the bundles' property lists. *)
+    export apps session = Snap::read (Snap::listed (Snap::listed (session, "apps-roots", appRoots ()), "apps-nested", utilities ()), "apps-plists", "work/plists", appPlists ())
+
+    (** The session once processes are collected from `ps` and the running applications. *)
+    export processes session = Snap::done (Snap::ran (session, "ps", 0, psLines (), ""), "running", running ())
+
+    (** The session once startup items are collected, with the agent running `program`. *)
+    export startup (session, program) = Snap::read (Snap::listed (session, "launch-roots", launchRoots ()), "launch-plists", "work/plists", launchPlists program)
+
+    (** The session once the home folder's hidden entries are collected. *)
+    export files session = Snap::listed (session, "files", home ())
+
+    (** The session once protection is collected: SIP enabled, the sealed-volume check failed and Gatekeeper's check denied. *)
+    export protection session = Snap::ran (Snap::broke (Snap::ran (session, "sip", 0, "System Integrity Protection status: enabled.", ""), "ssv", "csrutil timed out"), "gatekeeper", 1, "", "spctl: assessment denied")
+
+    (** The session once packages are collected from the Cellar, its kegs and their receipts. *)
+    export packages session = packagesAt (session, receipts (), 1700000006)
+
+    (** Read the same real package stages with explicit receipt contents and advancing host time. *)
+    export packagesAt (session, files, now) =
+        pending = Snap::listed (Snap::listed (session, "cellars", cellars ()), "kegs", kegs ())
+        held = Snap::hold (pending, "work/texts", "{\"files\":[${join files ","}]}")
+        Snap::step (held, Drive::completedAt ("scan:${Snap::generation pending}:receipts", "{}", now))
+
+    (** The session once the socket snapshot is collected; permissions and advisories complete at once and the snapshot finishes. *)
+    export network session = Snap::ran (session, "sockets", 0, Socketed::output (), "")
+
+    (** A whole snapshot from the pending apps request, with the startup agent running `program`. *)
+    export snapshot (session, program) = network (packages (protection (files (startup (processes (apps session), program)))))
+
+    (** The session after the snapshot's saves and archive listing completed. *)
+    export archived session =
+        saved = foldList (["save:latest", "save:findings", "save:history"], session, \(kept, ticket) => Snap::step (kept, Drive::completed (ticket, "{}")))
+        Snap::done (saved, "history", "{\"names\":[\"1700000006-1.json\"]}")

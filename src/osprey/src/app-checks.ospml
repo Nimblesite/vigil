@@ -1,0 +1,163 @@
+// [SECURITY-APPS-VULNERABILITIES]: after one explicit approval, every
+// collected app is checked in turn: its code signature locally, then its exact
+// version against NIST NVD. macOS is checked first, because it ships the
+// built-in apps. Each outcome is positive evidence of what was checked.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import ui::Requests
+import ui::Runtime
+
+(** The approved app check, one bounded request at a time ([SECURITY-APPS-VULNERABILITIES]). *)
+module AppChecks
+    (** The macOS record's identifier in the Apps section. *)
+    export system = "macos"
+
+    marker = " App checks: "
+
+    (** True when `stage` belongs to the app check. *)
+    export owns stage = startsWith stage "check-"
+
+    (** True when every app record carries a check outcome; until then the Apps list stays hidden. *)
+    export ready () = match Watch::section (Apps)
+        Success section => length section.records > 0 && Lists::all (section.records, \record => Facts::get (record.facts, "app.check") != "")
+        Error _ => false
+
+    (** Starts only after explicit per-run disclosure approval on the Apps page; no scan calls this. *)
+    export begin store = match store.query.consent && store.activity.busy == false && store.route.tab == "investigation" && store.focus.focusArea == (Apps)
+        false => Runtime::step (Flow::alert (store, "Approve the app check’s requests to NIST NVD before running it."))
+        true => match Flow::collected ([], Apps)
+            Error problem => Runtime::step (Flow::alert (store, "Collect the app inventory first: ${problem}"))
+            Success section => start (store, cleared section)
+
+    base reason = Parse::before (reason, marker)
+
+    fresh record = record(summary = Parse::listing (Facts::get (record.facts, "version"), Facts::get (record.facts, "bundle")), facts = filterList (record.facts, \item => startsWith item.factKey "app." == false))
+
+    cleared section = section(reason = base section.reason, records = mapList (filterList (section.records, \record => record.evidenceId != system), fresh))
+
+    start (store, section) =
+        query = store.query
+        scan = store.scan
+        queued = store(query = query(consent = false), scan = scan(carry = mapList (section.records, \record => record.evidenceId), inspecting = system))
+        step = Supplements::begin (queued, "check-os", "Reading the macOS version…", ui::Run(executable = "/usr/bin/sw_vers", arguments = ["-productVersion"], timeout = 10000, outputLimit = 1000, plist = false, runSlice = "work/run"))
+        step(writes = [Requests::write (Flow::section "apps", Codec::sectionText section)])
+
+    records writes = match Flow::collected (writes, Apps)
+        Success section => section.records
+        Error _ => []
+
+    current (store, writes) = Lists::find (records writes, \item => item.evidenceId == store.scan.inspecting)
+
+    // The checked record replaces its entry; macOS, new to the section, leads it.
+    save (record, writes) = match Flow::collected (writes, Apps)
+        Error _ => writes
+        Success section =>
+            kept = Pick::either (Lists::any (section.records, \item => item.evidenceId == record.evidenceId), mapList (section.records, \item => Pick::either (item.evidenceId == record.evidenceId, record, item)), listPrepend section.records record)
+            listAppend writes (Requests::write (Flow::section "apps", Codec::sectionText (section(records = kept))))
+
+    label (store, record, writes) =
+        total = length (filterList (records writes, \item => item.evidenceId != system))
+        "Checking ${satSub total (length store.scan.carry)} of ${total}: ${record.heading}…"
+
+    verify (store, record, writes) = Flow::ask (Flow::progress (store, true, label (store, record, writes)), "check-verify", Signing::verify record.path, writes)
+
+    // Moves to the next queued app, or finishes when none is left.
+    advance (context, store, writes) = match listGet store.scan.carry 0
+        Error _ => finish (context, store, writes)
+        Success id =>
+            scan = store.scan
+            moved = store(scan = scan(carry = Lists::slice (scan.carry, 1, length scan.carry), inspecting = id))
+            match current (moved, writes)
+                Success record => verify (moved, record, writes)
+                Error _ => advance (context, moved, writes)
+
+    settle (context, store, record) = advance (context, store, save (record, []))
+
+    (** Waits as NVD asks, then requests the next page for the record's CPE. *)
+    pace (store, record, writes) = Flow::ask (store, "check-pace", ui::Run(executable = "/bin/sleep", arguments = [Nvd::pause], timeout = 15000, outputLimit = 1000, plist = false, runSlice = "work/run"), save (record, writes))
+
+    queried (context, store, record) = match Facts::get (record.facts, "app.check")
+        "" => pace (Flow::progress (store, true, "${record.heading}: waiting six seconds between NVD requests, as NVD asks…"), record, [])
+        _ => settle (context, store, record)
+
+    (** The macOS record from `sw_vers`, then its NVD check. *)
+    macos (context, store, outcome) = match outcome
+        Error problem => settle (context, store, Verdicts::failed (AppRecords::system ("unknown", context.now), problem, context.now))
+        Success output => queried (context, store, AppRecords::targeted (AppRecords::system (trim output, context.now), context.now))
+
+    verified (context, store, record, result) = match Collect::ran (Signing::tool, result)
+        Error problem => settle (context, store, Verdicts::unverified (Signing::unverified (record, problem, context.now, AppRecords::status result), context.now))
+        Success _ => Flow::ask (store, "check-entitlements", Signing::read record.path, [])
+
+    authenticate (context, store, record) = match AppRecords::route record
+        "nvd" => match Publishers::lookup record
+            Error _ => settle (context, store, Publishers::unverified (record, "No reviewed publisher binding for this product", context.now))
+            Success pin => Flow::ask (store, "check-publisher", Publishers::request (record, pin), save (record, []))
+        _ => queried (context, store, AppRecords::targeted (record, context.now))
+
+    entitled (context, store, record, result) = match Collect::ran (Signing::tool, result)
+        Error problem => authenticate (context, store, Signing::unreadable (record, problem, context.now))
+        Success output => authenticate (context, store, AppRecords::entitled (record, output, context.now))
+
+    authenticated (context, store, record, result) = match Publishers::lookup record
+        Error _ => settle (context, store, Publishers::unverified (record, "Publisher binding is no longer available", context.now))
+        Success pin => match Collect::ran (Signing::tool, result)
+            Error problem => settle (context, store, Publishers::failed (record, problem, AppRecords::status result, context.now))
+            Success _ => queried (context, store, AppRecords::targeted (Publishers::receipt (record, pin, "verified", "0", context.now), context.now))
+
+    // Only the successful local OS observation establishes this host's OS version.
+    environment record =
+        systemRecord = Lists::find (records [], \item => item.evidenceId == system && Facts::get (item.facts, "signing") == "system")
+        observed = match systemRecord
+            Error _ => ""
+            Success item => Pick::either (Nvd::comparable (Facts::get (item.facts, "version")), Facts::get (item.facts, "app.cpe"), "")
+        record(facts = Facts::set (record.facts, "app.environment.os", observed))
+
+    answered (context, store, record, result) = match Doc::number (result, "status")
+        200 => match Nvd::read (perform ui::Slices.fetch "work/nvd")
+            Error problem => settle (context, store, Verdicts::failed (record, problem, context.now))
+            Success doc => queried (context, store, Verdicts::paged (environment record, doc, context.now))
+        status => unavailable (context, store, record, status)
+
+    // [SECURITY-APPS-VULNERABILITIES-DELIVERY]: at most two extra requests per app, always paced.
+    unavailable (context, store, record, status) =
+        retries = parseInt (Facts::get (record.facts, "app.retries")) ?: 0
+        match status == 503 && retries < 2
+            false => settle (context, store, Verdicts::failed (record, "NVD HTTP ${status}; retry later or review connectivity", context.now))
+            true =>
+                next = satAdd retries 1
+                pending = record(facts = Facts::set (record.facts, "app.retries", toString next))
+                pace (Flow::progress (store, true, "${record.heading}: NVD HTTP 503; waiting six seconds before retry ${next} of 2…"), pending, [])
+
+    paced (store, record) = Flow::ask (store, "check-nvd", Nvd::request (Facts::get (record.facts, "app.cpe"), parseInt (Facts::get (record.facts, "app.next")) ?: 0), save (Verdicts::requested record, []))
+
+    (** Continues the check with a completion for the record being checked. *)
+    export completed (context, store, stage, result) = match stage
+        "check-os" => macos (context, store, Collect::ran ("/usr/bin/sw_vers", result))
+        _ => match current (store, [])
+            Error problem => Supplements::failed (store, problem)
+            Success record => match stage
+                "check-verify" => verified (context, store, record, result)
+                "check-entitlements" => entitled (context, store, record, result)
+                "check-publisher" => authenticated (context, store, record, result)
+                "check-pace" => paced (store, record)
+                _ => answered (context, store, record, result)
+
+    (** A failed request fails only the record being checked; the rest are still checked. *)
+    export failed (context, store, stage, problem) = match stage
+        "check-os" => macos (context, store, Error(message = problem))
+        _ => match current (store, [])
+            Error missing => Supplements::failed (store, missing)
+            Success record => match stage == "check-publisher"
+                true => settle (context, store, Publishers::failed (record, problem, "Not recorded", context.now))
+                false => settle (context, store, Verdicts::failed (record, problem, context.now))
+
+    finish (context, store, writes) = match Flow::collected (writes, Apps)
+        Error problem => Supplements::failed (store, problem)
+        Success section =>
+            scan = store.scan
+            done = Scanning::replace (context, store(scan = scan(inspecting = "")), Verdicts::section (section, base section.reason, marker, context.now), writes)
+            done(stepStore = Flow::progress (done.stepStore, false, "App checks completed at ${Time::clock (context.now, context.offset)}"))

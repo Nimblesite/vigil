@@ -1,0 +1,82 @@
+// [SECURITY-PACKAGES-SOURCES-GITHUB]: approved, owned requests precede source receipts.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** Independent reviewed discovery between NVD and CVE metadata enrichment. *)
+module PackageGithub
+    request address = ui::Http(method = "GET", url = address, headers = [ui::Header(headerName = "Accept", headerValue = "application/vnd.github+json"), ui::Header(headerName = "X-GitHub-Api-Version", headerValue = "2026-03-10")], body = "", responseLimit = 2000000, deadline = 30000, responseSlice = "work/github")
+
+    primary (store, section) = Lists::find (section.records, \record => record.evidenceId == store.scan.inspecting)
+
+    replace (section, record) = section(records = mapList (section.records, \known => Pick::either (known.evidenceId == record.evidenceId, record, known)))
+
+    finish (context, store, section) =
+        scan = store.scan
+        PackageCve::begin (context, store(scan = scan(carry = [], inspecting = "")), section)
+
+    failedWith (context, store, section, problem) = finish (context, store, GithubData::failed (section, "${problem} After addressing the source error, refresh changed/stale receipts, then approve a new complete package check. Existing warnings remain unresolved.", context.now))
+
+    fetch (context, store, section, address) = match primary (store, section)
+        Error _ => Supplements::failed (store, "GitHub request state is missing; refresh receipts and approve the check again.")
+        Success record =>
+            updated = replace (section, GithubData::requested (record, address, context.now))
+            held = Scanning::publish (context, store, updated, [])
+            Flow::ask (Flow::progress (held.stepStore, true, "Checking GitHub Security Advisories for the reviewed Yarn identity…"), "package-github", request address, held.writes)
+
+    started (context, store, section, record) =
+        scan = store.scan
+        match GithubData::current (record, context.now) && Lists::distinct (mapList (section.records, \known => known.evidenceId))
+            false => failedWith (context, store, section, "Package identity or receipt age is unverified; refresh receipts and approve the check again.")
+            true => fetch (context, store(scan = scan(carry = [], inspecting = record.evidenceId)), section, GithubHTTP::feed)
+
+    (** Called only by the approved package pipeline; receipt collection never calls it. *)
+    export begin (context, store, section) =
+        prepared = section(records = mapList (section.records, GithubData::fresh))
+        match Lists::find (prepared.records, GithubData::candidate)
+            Error _ => finish (context, store, prepared)
+            Success record => started (context, store, prepared, record)
+
+    continued (context, store, section, record, items, next) = match next
+        "" => match length items == 100
+            true => failedWith (context, store, section, "GitHub returned a full page without completion evidence; review the source service and retry the full check.")
+            false => finish (context, store, GithubData::complete (section, context.now))
+        address => match length items > 0 && (parseInt (GithubData::value (record, "pages")) ?: 0) < 16 && Lists::any (GithubData::strings (record, "visited"), \known => known == address) == false
+            false => failedWith (context, store, section, "GitHub pagination repeated, contradicted an empty page or exceeded the 16-page budget. Earlier leads remain; review the source and update Vigil before retrying if the feed exceeds this limit.")
+            true => fetch (context, store, section, address)
+
+    paged (context, store, section, record, items, output) =
+        applied = GithubData::page (section, items, context.now)
+        updated = GithubData::seen (Lists::find (applied.records, \known => known.evidenceId == record.evidenceId) ?: record, items)
+        held = replace (applied, updated)
+        match GithubHTTP::next output
+            Error problem => failedWith (context, store, held, problem)
+            Success next => continued (context, store, held, updated, items, next)
+
+    accepted (context, store, section, record, items, output) = match GithubPage::current (items, context.now)
+        false => failedWith (context, store, section, "GitHub source dates are invalid or ahead of this Mac’s clock. Check Date & Time settings and GitHub service status before retrying; source checking remains incomplete.")
+        true => match GithubData::current (record, context.now) && Lists::all (items, \item => Lists::any (GithubData::strings (record, "seen"), \known => known == Doc::text (item, "ghsa_id")) == false)
+            false => failedWith (context, store, section, "GitHub repeated an advisory or the installed receipt changed/expired. Refresh receipts and approve a new complete check; earlier warnings remain.")
+            true => paged (context, store, section, record, items, output)
+
+    answered (context, store, section, record, output) = match Shapes::number (output, "status")
+        false => failedWith (context, store, section, "GitHub HTTP status evidence is missing or invalid; restart/update Vigil and retry.")
+        true => match Doc::number (output, "status") == 200
+            false => failedWith (context, store, section, GithubHTTP::problem (output, context.now))
+            true => match GithubPage::read (perform ui::Slices.fetch "work/github")
+                Error problem => failedWith (context, store, section, problem)
+                Success items => accepted (context, store, section, record, items, output)
+
+    (** Transport failures preserve observed leads and do not complete the source. *)
+    export failed (context, store, problem) = match Flow::collected ([], Packages)
+        Error missing => Supplements::failed (store, missing)
+        Success section => failedWith (context, store, section, problem)
+
+    (** Collect admits and consumes only the exact outstanding generation/stage ticket. *)
+    export completed (context, store, output) = match Flow::collected ([], Packages)
+        Error problem => Supplements::failed (store, problem)
+        Success section => match primary (store, section)
+            Error _ => failedWith (context, store, section, "GitHub request identity no longer exists; refresh receipts and approve again.")
+            Success record => answered (context, store, section, record, output)

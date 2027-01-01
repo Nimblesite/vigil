@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="700" viewBox="0 0 1440 700">
+<defs><radialGradient id="g"><stop stop-color="#63866c"/><stop offset="1" stop-color="#101715"/></radialGradient><linearGradient id="l" x2="1" y2="1"><stop stop-color="#EDF2E9"/><stop offset=".6" stop-color="#AFBDB2"/><stop offset="1" stop-color="#3E5045"/></linearGradient><linearGradient id="b" x2="0" y2="1"><stop stop-color="#B7D9A4" stop-opacity=".4"/><stop offset="1" stop-color="#B7D9A4" stop-opacity="0"/></linearGradient><filter id="s"><feGaussianBlur stdDeviation="18"/></filter></defs>
+<path fill="url(#g)" d="M0 0h1440v700H0z"/>
+<g stroke="#AFBDB2" opacity=".08"><path d="M0 510h1440M0 570h1440M0 650h1440M720 370 0 700m720-330L240 700m480-330L480 700m240-330L960 700m-240-330 480 330m-480-330 720 330"/></g>
+<ellipse cx="720" cy="535" rx="240" ry="35" fill="#070f0b" filter="url(#s)"/>
+<path d="m690 315-190 385h440L750 315" fill="url(#b)"/>
+<path d="M650 140H520v350h130v-40h-80V180h80zm140 0h130v350H790v-40h80V180h-80z" fill="#0a110e" transform="translate(18 20)"/>
+<path d="M650 120H520v350h130v-40h-80V160h80zm140 0h130v350H790v-40h80V160h-80z" fill="url(#l)"/>
+<path d="M704 220h32v150h-32z" fill="#B7D9A4" filter="url(#s)"/><path d="M710 220h20v150h-20z" fill="#B7D9A4"/>
+<g fill="#AFBDB2" font-family="monospace" font-size="12" letter-spacing="3"><text x="48" y="56">VIGIL / A NEW PERSPECTIVE</text><text x="48" y="654">EVIDENCE. CONTEXT. CLARITY.</text><text x="1190" y="654">FIELD FILM — 01</text></g>
+</svg>

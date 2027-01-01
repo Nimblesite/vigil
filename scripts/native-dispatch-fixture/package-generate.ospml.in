@@ -1,0 +1,20 @@
+// [UI-EFFECTS-NATIVE-DISPATCH] [SECURITY-PACKAGES-SOURCES-NVD]: synthetic owned package stages.
+namespace nativeproof
+
+import ui::Doc
+import vigil::Facts
+import vigil::PackageNvdData
+
+(** A source reply with the exact receipt state supplied by this ABI boundary case. *)
+page (expected, record) = PackageFixture::frame (expected, "package-nvd-page", record, "work/nvd", "{\"format\":\"NVD_CVE\",\"version\":\"2.0\",\"timestamp\":\"2023-11-14T22:13:26Z\",\"startIndex\":0,\"resultsPerPage\":0,\"totalResults\":0,\"vulnerabilities\":[]}", "{\"status\":200}", record.evidenceId)
+
+(** Exercise successful and invalid receipts through the same native completion stage. *)
+run () =
+    os = PackageFixture::frame ("package-nvd-os", "package-nvd-os", PackageFixture::record (), "work/run", "13.0.0\n", "{\"status\":0,\"stderr\":\"\"}", "")
+    queried = PackageFixture::queried ()
+    unrequested = PackageNvdData::with (queried, [PackageNvdData::field ("requestedAt", "")])
+    changed = queried(facts = Facts::set (queried.facts, "version.observedAt", "1700000001"))
+    expired = PackageNvdData::with (queried(facts = Facts::set (queried.facts, "version.observedAt", "1699000000")), [PackageNvdData::field ("observed", "1699000000")])
+    print (Doc::write (JsonArray [os, page ("package-nvd-page", queried), page ("unrequested", unrequested), page ("changed", changed), page ("expired", expired)]))
+
+_ = run ()

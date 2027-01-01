@@ -1,0 +1,65 @@
+// [SECURITY-PACKAGES-SOURCES-VENDOR]: independent vendor discovery, never an all-source pass.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+import vigil::Rules
+
+(** Drives approved Homebrew checking followed by the public vendor feed. *)
+module VendorCurlRun
+    (** Minimal vendor-format entries; no claims about a live device. *)
+    export entry (versions, withdrawn) = "{\"schema_version\":\"1.5.0\",\"id\":\"CURL-CVE-2023-46218\",\"aliases\":[\"CVE-2023-46218\"],\"summary\":\"cookie mixed case PSL bypass\",\"published\":\"2023-12-06T08:00:00.00Z\",\"modified\":\"2026-04-25T17:48:46.00Z\",\"database_specific\":{\"package\":\"curl\",\"www\":\"https://curl.se/docs/CVE-2023-46218.html\"},\"affected\":[{\"versions\":${versions}}]${withdrawn}}"
+
+    (** Include a legitimate historical two-component version from curl's format. *)
+    export feed () =
+        item = entry ("[\"8.4.0\",\"8.3.0\",\"7.10\"]", "")
+        "[${item}]"
+
+    (** The aggregate returns no advisory; this cannot suppress vendor discovery. *)
+    export asked () =
+        asked = PackageRun::asked (PackageMatch::scanned ())
+        waiting = PackageRun::ran (asked, 0, SourceComponent::empty (), "")
+        expect (contains (Snap::tickets waiting) "package-vendor-curl", true)
+        request = Snap::request waiting
+        expect (Doc::text (request, "url"), "https://curl.se/docs/vuln.json")
+        expect (Doc::text (request, "method"), "GET")
+        expect (Doc::text (request, "body"), "")
+        expect (Doc::number (request, "limit"), 8000000)
+        expect (Doc::number (request, "timeout"), 30000)
+        expect (Doc::flag (Snap::slice (waiting, "query"), "consent"), false)
+        waiting
+
+    (** Public-feed completion uses the genuine outstanding request identity. *)
+    export completed (waiting, body) = CveLegacy::finish (ObservationComponent::post (Snap::hold (waiting, "work/vendor-curl", body), Drive::completed ("scan:${Snap::generation waiting}:package-vendor-curl", TestLit::kStatus200)))
+
+    (** Repeat the explicitly approved pipeline using its next request identity. *)
+    export recheck (before, feed) =
+        asked = PackageRun::asked before
+        waiting = PackageRun::ran (asked, 0, SourceComponent::empty (), "")
+        expect (contains (Snap::tickets waiting) "package-vendor-curl", true)
+        completed (waiting, feed)
+
+    (** Inspect vendor evidence on the genuine selected record. *)
+    export selected done =
+        record = Snap::record (done, vigil::Packages, 1)
+        rows = Snap::rendered (done, TestLit::kObservationInventory)
+        ObservationComponent::post (done, Drive::chose (TestLit::kObservationInventory, Snap::revision (done, TestLit::kObservationInventory), Doc::number (rows, "event"), record.evidenceId))
+
+    (** All matched-source assertions remain separate from build applicability. *)
+    export matched done =
+        record = Snap::record (done, vigil::Packages, 1)
+        expect (Facts::get (record.facts, "vendor.cves"), "CVE-2023-46218")
+        expect (Facts::get (record.facts, "vendor.check"), "upstream-version-match")
+        expect (Facts::get (record.facts, "vendor.feed"), "https://curl.se/docs/vuln.json")
+        expect (Facts::get (record.facts, "package.check"), "unchecked")
+        expect (Rules::key record.rule, "package-check-incomplete")
+        expect (contains record.summary "downstream patches", true)
+        expect (Snap::summary (done, vigil::Packages), "partial:2")
+        expect (Doc::flag (Snap::slice (done, "activity"), "busy"), false)
+
+(** curl's advisory lists 8.4.0; fixture contains no installed-device data.
+    https://curl.se/docs/CVE-2023-46218.json: "cookie mixed case PSL bypass". *)
+vendorCurlSuite () =
+    test ("independent curl vendor discovery runs after aggregate absence and preserves uncertain build applicability", \() =>
+        waiting = VendorCurlRun::asked ()
+        VendorCurlRun::matched (VendorCurlRun::completed (waiting, VendorCurlRun::feed ())))

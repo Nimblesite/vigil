@@ -1,0 +1,119 @@
+// Implements [SECURITY-EVIDENCE] and [SECURITY-INVESTIGATION-BUILD]: a review
+// decision never establishes malware. Resolution needs a follow-up observation of the same asset;
+// suppression needs a reason and expires within 90 days.
+namespace vigil
+
+import ui::Lists
+import ui::Pick
+
+(** Review items and their decisions. A decision never establishes malware: resolution needs a follow-up observation, and suppression needs a reason and expires within 90 days ([SECURITY-EVIDENCE]). *)
+module Findings
+    (** Days a finding is kept after it was last observed, and the longest a suppression can last. *)
+    export retention = 90
+
+    (** The most findings saved. *)
+    export limit = 10000
+
+    (** The stable rule and asset identity a review decision binds to. *)
+    export identity : (Area, Evidence) -> string
+    identity (area, item) = "${Areas::key area}:${item.evidenceId}:${Rules::key item.rule}"
+
+    (** A fresh finding for `item` under its rule, first and last seen `now`. *)
+    export create : (Area, Evidence, int) -> Finding
+    create (area, item, now) = Finding(findingId = identity (area, item), findingArea = area, findingRule = item.rule, subject = item, status = Fresh, firstSeen = now, lastSeen = now, note = "", expires = 0)
+
+    suppressible (note, until, now) = trim note != "" && until > now && satSub until now <= Time::days retention
+
+    (** A user's review decision. Resolution is never manual. *)
+    export transition : (Finding, Status, string, int, int) -> Result<Finding, string>
+    transition (finding, status, note, until, now) = match status
+        Resolved => Error(message = "Resolution requires a follow-up observation of the same asset.")
+        Suppressed => match suppressible (note, until, now)
+            true => Success(value = finding(status = Suppressed, note = note, expires = until))
+            false => Error(message = "Suppression needs a reason and expiry within 90 days.")
+        _ => Success(value = finding(status = status, note = note, expires = 0))
+
+    (** True when `item` shows the condition `rule` flagged has gone: a valid signature, a sandboxed app, a startup item no longer hidden or protection back on. An unassessed record resolves nothing. *)
+    export resolves : (Rule, Evidence) -> bool
+    resolves (rule, item) = match item.rule
+        Unassessed => false
+        _ => match rule
+            // [SECURITY-PACKAGES-SOURCES]: absence from an aggregate cannot prove
+            // the original advisory fixed or withdrawn for this installed build.
+            PackageVulnerability => false
+            PackageCheckIncomplete => Facts::get (item.facts, "package.check") == "no-known-match" || Facts::get (item.facts, "package.check") == "affected"
+            // [SECURITY-APPS-VULNERABILITIES]: only a completed NVD check of the same app that lists no CVE resolves.
+            AppVulnerability => Facts::get (item.facts, "app.check") == "clear"
+            // [SECURITY-ADVISORIES-KEV]: only completed checks of every app and formula that list no match resolve.
+            KnownExploited => Facts::get (item.facts, "applicability") == "not matched"
+            SignatureReview => Facts::get (item.facts, "signing") == "valid"
+            SandboxExposure => Facts::get (item.facts, "signing") == "valid" && Facts::get (item.facts, "sandbox") == "present"
+            HiddenStartup => Facts::get (item.facts, "hidden") == "false"
+            ProtectionDisabled => Facts::get (item.facts, "disabled") == "false"
+            _ => false
+
+    expired (finding, now) = match finding.status
+        Suppressed => finding.expires <= now
+        _ => false
+
+    // A resolved finding or an expired suppression reopens on the next observation.
+    lapsed (finding, now) = match finding.status
+        Resolved => true
+        _ => expired (finding, now)
+
+    reopens : (Finding, Evidence, int) -> bool
+    reopens (finding, item, now) =
+        changed = finding.subject.path != item.path || Facts::text finding.subject.facts != Facts::text item.facts
+        changed || lapsed (finding, now)
+
+    observe (finding, item, now) =
+        seen = finding(subject = item, lastSeen = now)
+        match resolves (finding.findingRule, item)
+            true => seen(status = Resolved, expires = 0)
+            false => Pick::either (reopens (finding, item, now), seen(status = Fresh, note = "Evidence changed, review resumed or suppression expired", expires = 0), seen)
+
+    (** A follow-up observation of the same asset under the same rule, or one that resolves it. *)
+    export reconcile (finding, item, now) = match item.rule == finding.findingRule || resolves (finding.findingRule, item)
+        true => observe (finding, item, now)
+        false => finding
+
+    updated : (Finding, Section, int) -> Finding
+    updated (finding, section, now) = match finding.findingArea == section.area
+        false => finding
+        true => match Lists::find (section.records, \item => item.evidenceId == finding.subject.evidenceId && item.rule != Unassessed)
+            Success item => reconcile (finding, item, now)
+            Error _ => finding
+
+    // Only available or partial collection can reconcile findings.
+    usable coverage = match coverage
+        Available => true
+        Partial => true
+        _ => false
+
+    novel : (List<Finding>, Finding) -> bool
+    novel (kept, candidate) = Lists::any (kept, \finding => finding.findingId == candidate.findingId) == false
+
+    (** Reconciles findings with a collected section: existing findings are observed again, resolved or reopened, and reviewable records not yet found become fresh findings. Missing, denied or failed collection never resolves anything. *)
+    export merge (existing, collected, now) = match usable collected.coverage
+        false => existing
+        true =>
+            kept = mapList (existing, \finding => updated (finding, collected, now))
+            fresh = mapList (filterList (collected.records, \item => Rules::reviewable item.rule), \item => create (collected.area, item, now))
+            additions = filterList (fresh, \candidate => novel (kept, candidate))
+            joined = listConcat kept additions
+            joined
+
+    (** Reopens `finding` when its suppression has expired by `now`. *)
+    export expire : (Finding, int) -> Finding
+    expire (finding, now) = match expired (finding, now)
+        true => finding(status = Fresh, note = "Suppression expired; review the observation again", expires = 0)
+        false => finding
+
+    (** Findings last observed within 90 days, with expired suppressions reopened. *)
+    export retained (findings, now) = mapList (filterList (findings, \finding => satSub now finding.lastSeen <= Time::days retention), \finding => expire (finding, now))
+
+    (** The findings last observed within 90 days, or an error when more than `limit` remain. *)
+    export saveable : (List<Finding>, int) -> Result<List<Finding>, string>
+    saveable (findings, now) =
+        kept = filterList (findings, \finding => satSub now finding.lastSeen <= Time::days retention)
+        Pick::either (length kept <= limit, Success(value = kept), Error(message = "Finding retention limit reached"))

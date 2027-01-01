@@ -1,0 +1,443 @@
+// Implements [UI-TESTING] and [SECURITY-EVIDENCE]: Vigil's workflows are
+// driven through the real start/dispatch path with a fixture slice handler,
+// and the review rules are asserted directly. Nothing here touches a device.
+namespace vigiltests
+
+import ui::Doc
+import ui::Lists
+import ui::Splitters
+import vigil::Advise
+import vigil::Areas
+import vigil::Attention
+import vigil::Assess
+import vigil::Facts
+import vigil::Findings
+import vigil::Palette
+import vigil::Protections
+import vigil::Rules
+import vigil::Scanning
+import vigil::Shared
+import vigil::Statuses
+import vigil::Time
+import vigil::Library
+
+module MainLit
+    export kLoginItemsExtensions = "Login Items & Extensions"
+    export kTextTextText = "text,text,text,text,link"
+
+test ("the Mac starts with every workspace region, the theme and the saved-findings load", \() =>
+    first = Drive::started "macos"
+    expect (Drive::keys first, "alert,assistant,attention,detail,history,integrity,inventory,investigation,library,review,root,sidebar")
+    expect (Drive::tickets first, TestLit::kLoadFindings)
+    expect (Doc::number (Doc::field (first, "theme"), "settle"), 220)
+    expect (Doc::text (Drive::node (first, TestLit::kInvestigation), "kind"), "screen")
+    expect (Doc::text (Drive::route first, "tab"), "attention"))
+
+// [UI-HOST]: the Mac shows one sidebar beside the page its route names.
+test ("the Mac root is the sidebar beside the overview page", \() =>
+    first = Drive::started "macos"
+    expect (Doc::text (Drive::at (first, "root", [0]), "kind"), "split")
+    expect (Doc::text (Drive::at (first, "root", [0, 0]), "key"), "sidebar")
+    expect (Doc::text (Drive::at (first, "root", [0, 1]), "key"), "attention")
+    rows = Drive::at (first, "sidebar", [1])
+    expect (Doc::text (rows, "selected"), "attention")
+    expect (join (mapList (Doc::items (Doc::field (rows, "rows")), \row => Doc::text (row, "key"))) ",", "attention,apps,startup,protection,review,history,integrity,assistant")
+    forEachList ["processes", "files", "network", "packages", "permissions", "advisories"] (\key => Safety::hidden (first, key)))
+
+test ("the iPhone edition shows the import review instead of live collection", \() =>
+    first = Drive::started "ios"
+    expect (Drive::keys first, "alert,assistant,phone,root"))
+
+test ("choosing a page in the sidebar refreshes only the root and the sidebar", \() =>
+    first = Drive::started "macos"
+    second = Drive::post (first, Drive::chose ("sidebar", 1, 0, "review"))
+    expect (Drive::keys second, "root,sidebar")
+    expect (join (Doc::texts (second, "diagnostics")) ";", "")
+    expect (Doc::text (Drive::route second, "tab"), "review")
+    expect (Doc::text (Drive::at (second, "root", [0, 1]), "key"), "review")
+    expect (Doc::text (Drive::at (second, "sidebar", [1]), "selected"), "review"))
+
+// [UI-HOST] [SECURITY-COVERAGE]: an area in the sidebar opens its investigation page, cleared of the last filter.
+test ("choosing an area opens its investigation page and an unknown page is reported", \() =>
+    first = Drive::post (Drive::started "macos", Drive::chose ("sidebar", 1, 0, "protection"))
+    filtered = Drive::post (first, Drive::chose (TestLit::kInvestigation, Drive::revision (first, TestLit::kInvestigation), 2, "agent"))
+    expect (Doc::text (Doc::field (Drive::store filtered, "query"), "text"), "agent")
+    startup = Drive::post (filtered, Drive::chose ("sidebar", Drive::revision (first, "sidebar"), 0, "startup"))
+    expect (Doc::text (Drive::route startup, "tab"), TestLit::kInvestigation)
+    expect (Doc::text (Doc::field (Drive::store startup, "focus"), "area"), "startup")
+    expect (Doc::text (Doc::field (Drive::store startup, "query"), "text"), "")
+    expect (Doc::text (Drive::node (startup, TestLit::kInvestigation), "title"), "Startup")
+    expect (Doc::text (Drive::at (startup, "sidebar", [1]), "selected"), "startup")
+    lost = Drive::post (startup, Drive::chose ("sidebar", Drive::revision (startup, "sidebar"), 0, "nowhere"))
+    expect (Doc::text (Drive::route lost, "tab"), TestLit::kInvestigation)
+    expect (Doc::text (Drive::node (lost, "alert"), "message"), "A control asked for a page that does not exist"))
+
+test ("the launch chain loads findings, baselines, history and the latest snapshot before collecting", \() =>
+    first = Drive::started "macos"
+    second = Drive::post (first, Drive::completed (TestLit::kLoadFindings, TestLit::kFoundFalse))
+    expect (Drive::tickets second, TestLit::kLoadBaselines)
+    third = Drive::post (second, Drive::completed (TestLit::kLoadBaselines, TestLit::kFoundFalse))
+    expect (Drive::tickets third, TestLit::kLoadHistory)
+    fourth = Drive::post (third, Drive::completed (TestLit::kLoadHistory, "{\"names\":[]}"))
+    expect (Drive::tickets fourth, "load:latest"))
+
+// [UI-EVENTS] [SECURITY-EVIDENCE]: a failed save surfaces an alert; dismissing it clears the alert.
+test ("a failed save surfaces an alert and dismissing it clears it", \() =>
+    first = Drive::started "macos"
+    failed = Drive::post (first, Drive::failed ("save:latest", "disk full"))
+    alert = Drive::node (failed, "alert")
+    expect (Doc::flag (alert, "visible"), true)
+    expect (Doc::text (alert, "message"), "Evidence could not be saved: disk full")
+    revision = Drive::revision (failed, "alert")
+    expect (revision, 2)
+    cleared = Drive::post (failed, Drive::tap ("alert", revision, 0))
+    expect (Doc::flag (Drive::node (cleared, "alert"), "visible"), false))
+
+// [UI-EVENTS]: a shown alert is never rewritten; later failures wait their turn, each once.
+test ("failures that arrive while an alert is showing wait their turn, once each", \() =>
+    one = Drive::post (Drive::started "macos", Drive::failed ("save:latest", "disk full"))
+    two = Drive::post (one, Drive::failed ("save:findings", "read-only volume"))
+    repeated = Drive::post (two, Drive::failed ("save:findings", "read-only volume"))
+    expect (Doc::text (Drive::node (two, "alert"), "message"), "Evidence could not be saved: disk full")
+    expect (length (Doc::items (Doc::field (Doc::field (Drive::store repeated, "activity"), "alerts"))), 2)
+    next = Drive::post (repeated, Drive::tap ("alert", Drive::revision (two, "alert"), 0))
+    expect (Doc::text (Drive::node (next, "alert"), "message"), "Evidence could not be saved: read-only volume")
+    expect (Doc::flag (Drive::node (next, "alert"), "visible"), true)
+    cleared = Drive::post (next, Drive::tap ("alert", Drive::revision (next, "alert"), 0))
+    expect (Doc::flag (Drive::node (cleared, "alert"), "visible"), false))
+
+test ("typing a filter touches the inventory, never the sidebar or detail", \() =>
+    first = Drive::started "macos"
+    inventory = Drive::node (first, "inventory")
+    expect (Doc::text (inventory, "kind"), "stack")
+    second = Drive::post (first, "{\"kind\":\"ui\",\"region\":\"inventory\",\"revision\":1,\"ordinal\":99,\"value\":\"abc\",\"now\":1700000005}")
+    expect (contains (join (Doc::texts (second, "diagnostics")) ";") "Unknown control", true)
+    expect (Drive::keys second, ""))
+
+test ("signature problems are review items, not verdicts", \() =>
+    expect (Rules::key (Assess::classify (vigil::Apps, [Facts::fact ("signing", "invalid")])), Rules::key vigil::SignatureReview)
+    expect (Rules::key (Assess::classify (vigil::Apps, [Facts::fact ("signing", "valid"), Facts::fact ("sandbox", "absent")])), Rules::key vigil::SandboxExposure)
+    expect (Rules::key (Assess::classify (vigil::Startup, [Facts::fact ("hidden", "true")])), Rules::key vigil::HiddenStartup)
+    expect (Rules::key (Assess::classify (vigil::Processes, [])), Rules::key vigil::Information)
+    expect (contains (Advised::risk (vigil::SignatureReview, "")) "does not establish malware", true))
+
+test ("every review rule and protection advises why it matters, what to do and where to read more", \() =>
+    expect (Lists::all ([vigil::SignatureReview, vigil::SandboxExposure, vigil::HiddenStartup, vigil::Information], \rule => Advised::complete (Advise::about (rule, ""))), true)
+    expect (Lists::all ([Protections::integrity, Protections::sealed, Protections::gatekeeper, "Another protection"], \name => Advised::complete (Advise::about (vigil::ProtectionDisabled, name))), true)
+    expect (contains (Advised::remedy (vigil::ProtectionDisabled, Protections::integrity)) "csrutil enable", true)
+    expect (contains (Advised::remedy (vigil::ProtectionDisabled, Protections::sealed)) "csrutil authenticated-root enable", true)
+    expect (contains (Advised::remedy (vigil::ProtectionDisabled, Protections::gatekeeper)) "Privacy & Security", true)
+    expect (contains (Advised::remedy (vigil::HiddenStartup, "")) MainLit::kLoginItemsExtensions, true)
+    expect (contains (Advised::remedy (vigil::SignatureReview, "")) "reinstall", true)
+    expect (contains (Advised::remedy (vigil::SandboxExposure, "")) "No action is needed", true)
+    hidden = vigil::Evidence(evidenceId = "agent", heading = "agent", summary = "", path = "/.agent", source = "fixture", observed = 10, facts = [Facts::fact ("hidden", "true")], rule = vigil::Information)
+    expect (Facts::get ((Assess::assessed (vigil::Startup, hidden)).facts, "rule.source"), "https://support.apple.com/guide/mac-help/mh15189/mac"))
+
+test ("suppression needs a reason and expires; missing evidence cannot resolve a finding", \() =>
+    record = vigil::Evidence(evidenceId = "e1", heading = "Helper", summary = "", path = "/x", source = "fixture", observed = 10, facts = [], rule = vigil::SignatureReview)
+    finding = Findings::create (vigil::Apps, record, 10)
+    refused = match Findings::transition (finding, vigil::Suppressed, "", 20, 10)
+        Error _ => true
+        Success _ => false
+    expect (refused, true)
+    suppressed = Findings::transition (finding, vigil::Suppressed, "known build server", satAdd 10 (Time::days 7), 10)
+    expect ((suppressed ?: finding).expires, satAdd 10 (Time::days 7))
+    expect (Statuses::key (suppressed ?: finding).status, Statuses::key vigil::Suppressed))
+
+test ("theme contrast meets WCAG AA for body text on every surface", \() =>
+    pairs = Lists::flatten (mapList (Palette::text (), \text => mapList (Palette::surfaces (), \surface => Library::contrast (text, surface, false) >= 4.5 && Library::contrast (text, surface, true) >= 4.5)))
+    expect (Lists::all (pairs, \ok => ok), true))
+
+test ("civil time renders as a stable UTC stamp", \() =>
+    expect (Time::show (1700000000, 0), "2023-11-14 22:13"))
+
+// [UI-STORE]: the host's UTC offset is a slice, so every view shows local time.
+test ("views show times in the host's local time across dispatches", \() =>
+    first = Drive::from (Drive::launch ("macos", 36000, "[]"))
+    second = Drive::post (first, Drive::chose ("sidebar", 1, 0, "review"))
+    expect (Doc::number (Doc::field (Drive::store second, "clock"), "offset"), 36000)
+    handle static Signal<vigil::Clock>
+        read => vigil::Clock(offset = 36000)
+    expect (Shared::local 1700000000, "2023-11-15 08:13"))
+
+// [UI-HOST]: `--page` opens a page or an evidence area at launch; a missing or unknown key opens the overview.
+test ("the page argument opens a page or an evidence area at launch", \() =>
+    review = Drive::from (Drive::launch ("macos", 0, "[\"--page\",\"review\"]"))
+    expect (Doc::text (Drive::route review, "tab"), "review")
+    expect (Doc::text (Drive::at (review, "root", [0, 1]), "key"), "review")
+    startup = Drive::from (Drive::launch ("macos", 0, "[\"--page\",\"startup\"]"))
+    expect (Doc::text (Drive::route startup, "tab"), TestLit::kInvestigation)
+    expect (Doc::text (Doc::field (Drive::store startup, "focus"), "area"), "startup")
+    expect (Doc::text (Drive::at (startup, "sidebar", [1]), "selected"), "startup")
+    expect (Doc::text (Drive::route (Drive::from (Drive::launch ("macos", 0, "[\"--page\"]"))), "tab"), "attention")
+    expect (Doc::text (Drive::route (Drive::from (Drive::launch ("macos", 0, "[\"--page\",\"nowhere\"]"))), "tab"), "attention")
+    expect (Doc::text (Drive::route (Drive::from (Drive::launch ("ios", 0, "[\"--page\",\"review\"]"))), "tab"), TestLit::kInvestigation))
+
+// [DESIGN-SYSTEM]: `--studio` opens the design library in place of the workspace.
+test ("the studio argument opens the design library instead of the workspace", \() =>
+    studio = Drive::from (Drive::launch ("macos", 0, "[\"--studio\"]"))
+    expect (Doc::text (Drive::at (studio, "root", [0]), "key"), "library")
+    // Demonstration data only: the studio never reads saved evidence or inspects the device.
+    expect (Drive::tickets studio, "")
+    expect (Doc::text (Drive::at (Drive::started "macos", "root", [0]), "kind"), "split"))
+
+// [SECURITY-ATTENTION]
+test ("attention lists warnings before exposure context and hides suppressed items and plain information", \() =>
+    apps = Flags::section (vigil::Apps, vigil::Available, [Flags::record ("open", vigil::SandboxExposure), Flags::record ("plain", vigil::Information), Flags::record ("broken", vigil::SignatureReview), Flags::record ("quiet", vigil::SignatureReview)])
+    startup = Flags::section (vigil::Startup, vigil::Partial, [Flags::record ("agent", vigil::HiddenStartup)])
+    quiet = Findings::create (vigil::Apps, Flags::record ("quiet", vigil::SignatureReview), 10)
+    found = Attention::collect ([apps, startup], [quiet(status = vigil::Suppressed, expires = 99)])
+    expect (Flags::ids found, "broken,agent,open")
+    expect (Attention::warnings found, 2)
+    expect (Attention::count (found, vigil::Apps), 1)
+    expect (Attention::count (found, vigil::Processes), 0))
+
+// [SECURITY-ATTENTION]: an unchecked area is not a clean one.
+test ("attention reports every area that is uncollected or not fully covered", \() =>
+    gaps = Attention::gaps [Flags::section (vigil::Apps, vigil::Available, []), Flags::section (vigil::Startup, vigil::Denied, [])]
+    expect (join (mapList (gaps, \gap => Areas::key gap.gapArea)) ",", "processes,startup,files,protection,packages,network,permissions,advisories")
+    expect (Flags::gapOf (listGet gaps 1), "denied"))
+
+test ("a flag key opens the same area and evidence in the workspace", \() =>
+    flag = vigil::Flag(flagArea = vigil::Startup, flagged = Flags::record ("a|b", vigil::HiddenStartup))
+    focus = Attention::focus (Attention::key flag)
+    expect (Areas::key focus.focusArea, "startup")
+    expect (focus.picked, "a|b"))
+
+// [SECURITY-COLLECTORS]: the first snapshot has no comparison point, so it reports no differences.
+test ("a first snapshot counts no startup or package differences", \() =>
+    handle ui::Slices
+        fetch _ => ""
+    context = ui::Context(now = 20, offset = 0, platform = "macos", home = "/Users/test", arguments = [], hostDark = false)
+    startup = Flags::section (vigil::Startup, vigil::Available, [Flags::record ("agent", vigil::Information), Flags::record ("helper", vigil::Information)])
+    step = Scanning::absorb (context, vigil::Initial::store context, startup, [])
+    expect (step.stepStore.activity.differences, 0))
+
+// [SECURITY-ATTENTION] [DESIGN-EVIDENCE]: the overview counts what was collected and inspects a flag beside its list.
+test ("the overview counts coverage and warnings from collected evidence", \() =>
+    first = Seeded::started ()
+    expect (Doc::text (Drive::at (first, "attention", [1, 0, 0]), "text"), "1 of 3 observation areas collected")
+    expect (Doc::text (Drive::at (first, "attention", [1, 0, 0]), "kind"), "text")
+    expect (contains (Doc::text (Drive::at (first, "attention", [1]), "footer")) "Collected within stated limits: Startup.", true)
+    expect (Doc::text (Drive::at (first, "attention", [0, 2]), "text"), "1 warning needs a look.")
+    overview = Drive::at (first, "sidebar", [1])
+    badge = Doc::field (listGet (Doc::items (Doc::field (overview, "rows"))) 0 ?: JsonNull, "child")
+    expect (Doc::text (listGet (Doc::items (Doc::field (badge, "children"))) 2 ?: JsonNull, "label"), "1")
+    // Before any choice the first warning's advice is already in view, without an open action that would follow no focus.
+    inspector = Doc::field (Drive::at (first, "attention", [2]), "aside")
+    expect (contains (Doc::text (inspector, "footer")) "Showing the first warning", true)
+    expect (Doc::text (Shown::part (inspector, 1), "text"), "agent")
+    expect (Shown::kinds (Shown::part (inspector, 3)), MainLit::kTextTextText)
+    expect (Doc::text (Shown::part (inspector, 4), "kind"), "divider")
+    expect (Doc::text (Drive::at (first, "attention", [2]), "kind"), "aside"))
+
+// The overview's coverage step `index` names an uncollected area and how to collect it, with no other control.
+uncollectedStep (first, index, title) =
+    expect (Doc::text (Drive::at (first, "attention", [1, index, 0, 0]), "label"), title)
+    expect (Doc::text (Drive::at (first, "attention", [1, index, 0, 2]), "text"), "not collected")
+    expect (contains (Doc::text (Drive::at (first, "attention", [1, index, 1]), "text")) "Scan again", true)
+    expect (length (Doc::items (Doc::field (Drive::at (first, "attention", [1, index]), "children"))), 2)
+
+// [SECURITY-COVERAGE-NEXT]: every area that holds no evidence says how to collect it and offers that step in place.
+test ("each uncollected implemented area names its next step and unavailable features offer no controls", \() =>
+    first = Seeded::started ()
+    coverage = Drive::at (first, "attention", [1])
+    expect (length (Doc::items (Doc::field (coverage, "children"))), 5)
+    uncollectedStep (first, 2, "Apps")
+    uncollectedStep (first, 3, "macOS settings")
+    expect (Doc::text (Drive::at (first, "attention", [1, 4, 0, 0]), "label"), "Startup")
+    forEachList ["Packages", "Advisories"] (\name => expect (contains (Doc::write coverage) name, false))
+    expect (contains (Doc::write coverage) "Choose folder", false)
+    expect (contains (Doc::write coverage) "Observe open sockets", false)
+    expect (contains (Doc::write coverage) "Network", false)
+    expect (contains (Doc::write coverage) "address the named unreadable entries", true)
+    expect (contains (Doc::write coverage) "Open System Settings", false)
+    expect (contains (Doc::write coverage) "Download CISA catalog", false)
+    expect (contains (Doc::write coverage) "Import KEV catalog", false)
+    scan = listGet (Doc::items (Doc::field (Drive::node (first, "attention"), "toolbar"))) 0 ?: JsonNull
+    observed = Seeded::post (first, Drive::tap ("attention", Drive::revision (first, "attention"), Doc::number (scan, "event")))
+    expect (Drive::tickets observed, TestLit::kScan1AppsRoots)
+    expect (Doc::text (Drive::route observed, "tab"), "attention"))
+
+test ("choosing a flag inspects it in place and opening it shows its area narrowed to review items", \() =>
+    first = Seeded::started ()
+    inspected = Seeded::pick (first, TestLit::kStartupAgent)
+    expect (Doc::text (Drive::route inspected, "tab"), "attention")
+    expect (Doc::text (Doc::field (Drive::store inspected, "focus"), "picked"), "agent")
+    inspector = Doc::field (Drive::at (inspected, "attention", [2]), "aside")
+    expect (Doc::text (inspector, "title"), "Evidence inspector")
+    expect (Doc::text (inspector, "footer"), "A flag is a lead to review, never a malware verdict.")
+    expect (Doc::text (listGet (Doc::items (Doc::field (inspector, "children"))) 4 ?: JsonNull, "label"), "Open in Startup")
+    advice = Shown::part (inspector, 3)
+    expect (Shown::kinds advice, MainLit::kTextTextText)
+    expect (Shown::text (advice, 0), "Why it matters")
+    expect (contains (Shown::text (advice, 1)) "does not prove execution", true)
+    expect (Shown::text (advice, 2), "What to do")
+    expect (contains (Shown::text (advice, 3)) MainLit::kLoginItemsExtensions, true)
+    expect (Doc::text (Shown::part (advice, 4), "url"), "https://github.com/Nimblesite/vigil/blob/main/website/src/docs/warnings.md")
+    expect (Advised::source (vigil::HiddenStartup, 0), "https://support.apple.com/guide/mac-help/mh15189/mac")
+    expect (Advised::source (vigil::HiddenStartup, 1), "https://attack.mitre.org/techniques/T1543/001/")
+    opened = Seeded::openRecord inspected
+    expect (Doc::text (Drive::route opened, "tab"), TestLit::kInvestigation)
+    expect (Doc::flag (Doc::field (Drive::store opened, "query"), "reviewOnly"), true)
+    expect (Doc::text (Drive::at (opened, "sidebar", [1]), "selected"), "startup")
+    expect (Doc::text (Drive::node (opened, "inventory"), "selected"), "agent")
+    // Choosing the flag focused its evidence, so the workspace inspector already shows the same advice.
+    detail = Shown::part (Drive::node (inspected, "detail"), 4)
+    expect (Shown::kinds detail, MainLit::kTextTextText)
+    expect (contains (Shown::text (detail, 3)) MainLit::kLoginItemsExtensions, true))
+
+// [UI-COMPONENTS-SPLITTER]: splitter widths are store state. Dragging the overview's splitter widens every
+// inspector beside a list, never past the splitter's limits, and the history's snapshot column keeps its own
+// width; regions that read no width, such as the sidebar, do not refresh.
+test ("dragging an inspector's splitter resizes every inspector within the splitter's limits", \() =>
+    first = Drive::open (Drive::launch ("macos", 0, "[\"--page\",\"startup\"]"), Seeded::held)
+    aside = Drive::at (first, "attention", [2])
+    splitter = Doc::number (aside, "event")
+    expect (Doc::number (aside, "width"), Splitters::initial)
+    expect (Doc::number (aside, "least"), Splitters::least)
+    expect (Doc::number (aside, "most"), Splitters::most)
+    expect (Doc::number (Drive::at (first, TestLit::kInvestigation, [2]), "width"), Splitters::initial)
+    expect (Doc::number (Drive::at (first, "history", [1]), "width"), Splitters::initial)
+    widened = Seeded::post (first, Drive::sized ("attention", 1, splitter, 420))
+    expect (join (Doc::texts (widened, "diagnostics")) ";", "")
+    expect (Doc::number (Doc::field (Drive::store widened, "columns"), "inspector"), 420)
+    expect (Doc::number (Drive::at (widened, "attention", [2]), "width"), 420)
+    expect (Doc::number (Drive::at (widened, TestLit::kInvestigation, [2]), "width"), 420)
+    expect (Doc::number (Drive::at (widened, "review", [1]), "width"), 420)
+    expect (Doc::number (Drive::at (widened, "library", [2, 1]), "width"), 420)
+    expect (Doc::number (Drive::at (widened, "history", [1]), "width"), Splitters::initial)
+    expect (contains (Drive::keys widened) "sidebar", false)
+    clamped = Seeded::post (widened, Drive::sized ("attention", 2, splitter, 5000))
+    expect (Doc::number (Doc::field (Drive::store clamped, "columns"), "inspector"), Splitters::most)
+    expect (Doc::number (Drive::at (clamped, "attention", [2]), "width"), Splitters::most)
+    narrowed = Seeded::post (clamped, Drive::sized ("attention", 3, splitter, 12))
+    expect (Doc::number (Drive::at (narrowed, "attention", [2]), "width"), Splitters::least)
+    history = Drive::at (first, "history", [1])
+    snapshots = Seeded::post (first, Drive::sized ("history", 1, Doc::number (history, "event"), 300))
+    expect (Doc::number (Drive::at (snapshots, "history", [1]), "width"), 300)
+    expect (Doc::number (Doc::field (Drive::store snapshots, "columns"), "snapshots"), 300)
+    expect (Doc::number (Drive::at (snapshots, "attention", [2]), "width"), Splitters::initial)
+    expect (contains (Drive::keys snapshots) "sidebar", false)
+    wrong = Seeded::post (first, Drive::chose ("attention", 1, splitter, "wide"))
+    expect (contains (join (Doc::texts (wrong, "diagnostics")) ";") "wrong kind", true)
+    expect (Doc::number (Doc::field (Drive::store wrong, "columns"), "inspector"), Splitters::initial))
+
+socketRuntimeSuite ()
+checkDetailsSuite ()
+checkResultWorkflowsSuite ()
+phoneCheckDetailsSuite ()
+historyCheckDetailsSuite ()
+collectionSuite ()
+phoneSuite ()
+assistantSuite ()
+reviewSuite ()
+historySuite ()
+integritySuite ()
+integrityCheckDetailsSuite ()
+pipelineSuite ()
+inspectionSuite ()
+appCheckSuite ()
+appDeliverySuite ()
+supplementsSuite ()
+
+guidanceSuite ()
+
+warningSuite ()
+
+recoverySuite ()
+
+packageSuite ()
+npmScannerSuite ()
+
+packageVulnerabilitySuite ()
+
+safetySuite ()
+implementedScopeSuite ()
+
+packageAccuracySuite ()
+
+protectionUnknownSuite ()
+
+unsolicitedSuite ()
+
+correlationSuite ()
+
+inspectionTicketsSuite ()
+
+inspectionTicketCoreSuite ()
+
+packageResolutionSuite ()
+
+sourceWorkflowSuite ()
+vendorCurlSuite ()
+vendorBoundarySuite ()
+nvdWorkflowSuite ()
+commandReceiptSuite ()
+sliceOrderSuite ()
+snapshotFidelitySuite ()
+protectionStatusFormatSuite ()
+runningReceiptSuite ()
+bulkReceiptSuite ()
+bulkHistoricalCase ()
+bulkLimitCase ()
+
+deliveryBoundarySuite ()
+
+publisherAuthenticationSuite ()
+exploitedSuite ()
+
+nativeApiSuite ()
+
+kevIdentityAccuracySuite ()
+kevAuthenticatedSuite ()
+kevStaleSuite ()
+kevPackageApplicabilitySuite ()
+
+warningAIHandOffSuite ()
+
+packageNvdDiscoverySuite ()
+packageOpenSSLSuite ()
+
+nvdCandidateLookupSuite ()
+
+packageNvdProofSuite ()
+
+kevSourceWordingSuite ()
+kevSourceDisclosureSuite ()
+
+warningAIProtectionSuite ()
+githubSourceSuite ()
+githubPagesSuite ()
+githubAccuracySuite ()
+
+publisherTailscaleSuite ()
+publisherVSCodeSuite ()
+
+kevObservationAgeSuite ()
+kevEmptyAssessmentSuite ()
+packageNvdFailureSuite ()
+packageNvdFreshnessSuite ()
+kevPackageObservationAgeSuite ()
+receiptObservationHistorySuite ()
+cveProgramSuite ()
+cvePendingWarningSuite ()
+cveChangeCountSuite ()
+cveConflictSuite ()
+cveIdentityRequiredSuite ()
+cveContinuationSuite ()
+cveSourceBoundarySuite ()
+collectorTransportSuite ()
+reportValidationSuite ()
+savedFindingsValidationSuite ()
+savedFindingsBoundarySuite ()
+savedFindingsReadRecoverySuite ()
+savedStorageRecoverySuite ()
+assistantQuestionContextSuite ()
+savedBaselinesValidationSuite ()
+
+savedFindingsNoClobberSuite ()
+
+assistantImportActiveSuite ()
+
+savedFindingsUnknownLoadSuite ()

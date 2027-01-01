@@ -1,0 +1,72 @@
+// [SECURITY-CHECK-PROVENANCE] [SECURITY-INTEGRITY-CHECK]: comparisons retain their inputs.
+namespace vigiltests
+
+import ui::Doc
+
+module IntegrityCheckDetailsLit
+    export kContentMatches = "Content matches"
+
+(** Exercise the actual integrity disclosure and its framework event. *)
+module IntegrityProof
+    control envelope =
+        parts = Doc::items (Doc::field (Printed::inspect envelope, "children"))
+        listGet parts (satSub (length parts) 1) ?: JsonNull
+
+    (** Open the rendered disclosure without starting a new check or save. *)
+    export open envelope =
+        toggle = control envelope
+        expect (Doc::text (toggle, "kind"), "disclosure")
+        match Doc::text (toggle, "kind") == "disclosure"
+            false => envelope
+            true => match Doc::flag (toggle, "expanded")
+                true => envelope
+                false =>
+                    opened = Drive::post (envelope, Drive::turned ("integrity", Drive::revision (envelope, "integrity"), Doc::number (toggle, "event"), true))
+                    expect (Drive::tickets opened, "")
+                    expect (Doc::flag (Doc::field (Drive::store opened, "query"), "checksOpen"), true)
+                    opened
+
+    (** Compare a rendered receipt with its independently expected outcome. *)
+    export receipt (envelope, outcome) =
+        opened = open envelope
+        expect (Doc::flag (control opened, "expanded"), true)
+        text = Doc::write (Printed::inspect opened)
+        expect (contains text "Checks performed", true)
+        expect (contains text "Observed SHA-256", true)
+        expect (contains text "Check completed", true)
+        expect (contains text outcome, true)
+        expect (contains text "device is safe", false)
+        opened
+
+integrityComparisonCase () =
+    test ("integrity receipts preserve the actual comparison when a new baseline is recorded", \() =>
+        first = IntegrityProof::receipt (Printed::hashed (Drive::started "macos", Printed::first), "No recorded comparison baseline")
+        recorded = Printed::tap (first, first, 1)
+        unchanged = IntegrityProof::receipt (recorded, "No recorded comparison baseline")
+        expect (length (Doc::items (Doc::field (Printed::prints unchanged, "compared"))), 0)
+        same = IntegrityProof::receipt (Printed::hashed (unchanged, Printed::first), "Content matches recorded baseline")
+        expect (length (Doc::items (Doc::field (Printed::prints same, "compared"))), 1)
+        changed = IntegrityProof::receipt (Printed::hashed (same, Printed::second), "Content differs from recorded baseline")
+        detail = Doc::write (Printed::inspect changed)
+        expect (contains detail Printed::first, true)
+        expect (contains detail Printed::second, true)
+        expect (contains detail "Baseline SHA-256", true))
+
+integrityRecheckCase () =
+    test ("starting a recheck removes the old matching result and cancellation cannot revive it", \() =>
+        hashed = Printed::hashed (Drive::started "macos", Printed::first)
+        recorded = Printed::tap (hashed, hashed, 1)
+        same = Printed::hashed (recorded, Printed::first)
+        expect (contains (Printed::message same) IntegrityCheckDetailsLit::kContentMatches, true)
+        asked = Printed::tap (same, same, 0)
+        expect (Drive::tickets asked, "print-choose")
+        expect (contains (Doc::write (Printed::inspect asked)) IntegrityCheckDetailsLit::kContentMatches, false)
+        expect (contains (Doc::write (Printed::inspect asked)) "Checks performed", false)
+        cancelled = Drive::post (asked, Drive::completed ("print-choose", "{\"cancelled\":true}"))
+        expect (contains (Doc::write (Printed::inspect cancelled)) IntegrityCheckDetailsLit::kContentMatches, false)
+        expect (length (Doc::items (Doc::field (Printed::prints cancelled, "observed"))), 0))
+
+(** Register both comparison provenance and stale-result regressions. *)
+integrityCheckDetailsSuite () =
+    integrityComparisonCase ()
+    integrityRecheckCase ()

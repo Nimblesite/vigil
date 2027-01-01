@@ -1,0 +1,198 @@
+// Implements [DESIGN-EVIDENCE] and [SECURITY-COVERAGE]: an evidence area's
+// page. Its coverage and collection limits head the list; selecting evidence
+// shows its source and time in the adjacent inspector without performing any
+// action.
+namespace vigil
+
+import ui::Lists
+import ui::Pick
+import ui::Ui
+
+(** An evidence area's page, its list and inspector, and the alert ([SECURITY-COVERAGE]). *)
+module Workspace
+    (** The most records a list draws at once; the snapshot keeps every record, and the list says how many it left out. *)
+    export limit = 1000
+
+    matches (record, needle) = needle == "" || contains (toLowerCase "${record.heading} ${record.path} ${record.summary}") needle
+
+    // The filter and review toggle narrow the visible list only; collected evidence is unchanged.
+    visible : (List<Evidence>, Query) -> List<Evidence>
+    visible (records, query) = filterList (records, \record => (query.reviewOnly == false || Rules::reviewable record.rule) && matches (record, toLowerCase (trim query.queryText)))
+
+    recordRow : Evidence -> ui::Row<Action>
+    recordRow record = Ui::item (record.evidenceId, Shared::observation record)
+
+    // Window toolbar actions; the field is the platform search for this list.
+    refresh activity = listConcat [Ui::action ("Refresh", "arrow.clockwise", ui::Plain, activity.busy == false, Acts::collect Refresh)] (Shared::when (activity.busy, Ui::button ("Stop", "stop.circle", Acts::collect Stop)))
+
+    toolbar (area, activity, query) =
+        idle = activity.busy == false
+        exported = Ui::action ("Export evidence", "square.and.arrow.up", ui::Plain, idle && Lists::any ((Watch::sections ()).sectionTexts, \text => text != ""), Acts::collect ExportReport)
+        listConcat (refresh activity) (listConcat (remedies (area, idle)) [exported, Ui::field ("Filter", query.queryText, "Filter local evidence", Acts::move Filter)])
+
+    (** The steps that collect `area` beyond a scan; its toolbar and the overview's coverage both offer them ([SECURITY-COVERAGE-NEXT]). *)
+    export remedies (area, idle) = match area
+        Files => [Ui::action ("Choose folder", "folder.badge.plus", ui::Plain, idle, Acts::collect ChooseFolder)]
+        Network => [Ui::action ("Observe open sockets", "network", ui::Plain, idle, Acts::collect ObserveNetwork)]
+        Permissions => [Ui::button ("Open System Settings", "gear", Acts::collect OpenSettings)]
+        Advisories => [Ui::action ("Download CISA catalog", "arrow.down.circle", ui::Plain, idle, Acts::collect DownloadCatalog), Ui::action ("Import KEV catalog", "square.and.arrow.down", ui::Plain, idle, Acts::collect ImportCatalog)]
+        _ => []
+
+    (** How to collect `area` when it holds no evidence, in one line. *)
+    export next area = match area
+        Files => "Choose folder lists the hidden entries of one folder you pick; nothing is read inside files."
+        Network => "Observe open sockets takes a one-time, local snapshot of open connections; a scan takes one too. Continuous inspection and blocking need a Network Extension Vigil does not have."
+        Permissions => "macOS does not let one app read other apps’ privacy grants. Review camera, microphone, screen recording and Full Disk Access in System Settings › Privacy & Security."
+        Advisories => "Download CISA’s public catalog of exploited vulnerabilities (no device data is sent) or import a KEV-format file."
+        _ => "Select Scan again on Overview or Refresh in an evidence area. If it fails, open Scope and collection limits for the cause."
+
+    (** Recovery for each incomplete state; an unavailable capability is never promised ([SECURITY-COVERAGE-NEXT]). *)
+    export recovery (area, coverageKey) = match coverageKey
+        "partial" => match area
+            Apps => "Select an app and open Checks performed for its result and next step. To retry, open Apps, approve NIST NVD requests below and select Check apps for known vulnerabilities."
+            _ => "Open Scope and collection limits, address the named unreadable entries, then Scan again. ${next area}"
+        "stale" => "Saved evidence is out of date. Scan again on the source Mac before relying on it. ${next area}"
+        "denied" => "Review the denied path and intended access in System Settings › Privacy & Security, then retry. ${next area}"
+        "failed" => "Read the collection error in Scope and collection limits, correct its cause, then retry. ${next area}"
+        "unsupported" => unsupported area
+        _ => next area
+
+    unsupported area = match area
+        Permissions => "${next area} Manual review cannot change Vigil’s unsupported state."
+        Advisories => next area
+        Network => next area
+        Files => next area
+        _ => "This source is unavailable in this build. Repeated scans or extra permissions cannot add an unsupported capability."
+
+    (** A short collection reason; the area's scope disclosure retains the full text. *)
+    export cause area = match Watch::section area
+        Success section => Pick::either (byteLength section.reason > 180, "${take section.reason 180}… Open the area for full details.", section.reason)
+        Error _ => ""
+
+    (** Scan progress: a progress indicator while busy, otherwise the last status as a caption. *)
+    export progress activity = Pick::either (activity.busy, ui::Progress(label = activity.progress, detail = ""), Ui::caption activity.progress)
+
+    status activity = Ui::row (listPrepend (Shared::when (activity.differences > 0, Shared::note "${activity.differences} startup/package snapshot differences")) (progress activity))
+
+    capped total = Shared::when (total > limit, Ui::caption "Showing the first ${limit} of ${total} entries; refine the filter. Every entry is kept in the snapshot.")
+
+    kCoverageGuide = "Coverage guide"
+
+    counted (section, query) =
+        shown = length (visible (section.records, query))
+        listConcat [Ui::row [Shared::title "${shown} entries", ui::Spacer, Badges::coverage section.coverage, Guidebook::help (kCoverageGuide, "coverage")], Ui::disclosure ("Scope and collection limits", query.scopeOpen, Acts::turn ScopeLimits, [Ui::caption section.reason])] (listConcat (Shared::when (section.coverage != Available, Ui::caption (recovery (section.area, Coverages::key section.coverage)))) (capped shown))
+
+    coverage (area, query) = match Watch::section area
+        Success section => counted (section, query)
+        Error _ => [Shared::title "Not collected yet", Ui::caption (next area), Guidebook::help (kCoverageGuide, "coverage")]
+
+    summary (area, query) = Ui::section ("Collection coverage", "", listAppend (coverage (area, query)) (Ui::toggle ("Only items to review", query.reviewOnly, Acts::turn ReviewOnly)))
+
+    (** An evidence area's page: its coverage and limits, then its records beside the inspector ([SECURITY-COVERAGE]). *)
+    export page : Unit -> ui::Node<Action>
+    page () = match Availability::visible (Watch::focus ()).focusArea
+        true => checkedPage ()
+        false => Availability::unavailable ()
+
+    (** An area's page behind its check gate; delivery entry points apply availability first. *)
+    export checkedPage () = match gated (Watch::focus ()).focusArea
+        true => gate (Watch::focus ()).focusArea
+        false => collectedPage ()
+
+    // [SECURITY-COVERAGE-HONESTY]: an area whose checks have not run shows only how to run them.
+    gated area = match area
+        Apps => AppChecks::ready () == false
+        Packages => PackageChecks::ready () == false
+        _ => false
+
+    gate area = match area
+        Apps => AppView::page ()
+        _ => PackageView::page ()
+
+    (** A check's page before its results: why, its scope, how to run it, and Refresh to collect first. *)
+    export checkPage (area, title, eyebrow, reason, controls) =
+        activity = Watch::activity ()
+        Ui::screen (title, "", refresh activity, [Shared::intro (eyebrow, title, reason), Ui::styled (Availability::scope area, ui::Body, ui::Caution), Guidebook::help (kCoverageGuide, "coverage"), progress activity, controls])
+
+    collectedPage () =
+        focus = Watch::focus ()
+        activity = Watch::activity ()
+        query = Watch::query ()
+        area = focus.focusArea
+        Ui::screen (Areas::title area, "", toolbar (area, activity, query), listConcat [Ui::column [Shared::eyebrow "Observations only", Shared::large (Areas::title area), status activity, Ui::styled (Availability::scope area, ui::Body, ui::Caution)], summary (area, query), Shared::inspected (Ui::slot "inventory", Ui::slot "detail")] (rerun area))
+
+    rerun area = match area
+        Apps => [AppView::controls ()]
+        Packages => [PackageView::controls ()]
+        _ => []
+
+    entries (section, records, focus) = match length records == 0
+        true => Ui::empty ("tray", "No matching observations", "${section.reason} No matching observations does not establish safety; filters may hide records.")
+        false => Ui::rows (mapList (Lists::slice (records, 0, limit), \record => recordRow record), focus.picked, Acts::move PickRecord)
+
+    (** The selected area's records, filtered by the search text and optionally to items to review. *)
+    export inventory : Unit -> ui::Node<Action>
+    inventory () = match Availability::visible (Watch::focus ()).focusArea
+        false => Ui::column []
+        true => checkedInventory ()
+
+    (** The record list behind its check gate; delivery entry points apply availability first. *)
+    export checkedInventory () = match gated (Watch::focus ()).focusArea
+        true => Ui::column []
+        false => collectedInventory ()
+
+    collectedInventory () =
+        focus = Watch::focus ()
+        match Watch::section focus.focusArea
+            Success section => entries (section, visible (section.records, Watch::query ()), focus)
+            Error _ => Ui::empty ("tray", "No entries", "Collection has not completed.")
+
+    // Actions only some areas offer.
+    offered (area, busy) = match area
+        Apps => [Ui::action ("Verify signature & sandbox", "checkmark.seal", ui::Plain, busy == false, Acts::collect Inspect)]
+        _ => []
+
+    controls (area, record, busy) = listConcat (offered (area, busy)) (Shared::when (Facts::located record != "", Ui::button ("Reveal in Finder", "folder", Acts::collect RevealRecord)))
+
+    (** When a record was observed, in local time, or `Not recorded`. *)
+    export observed record = Pick::either (record.observed > 0, Shared::local record.observed, "Not recorded")
+
+    told (area, record) = listConcat (listConcat [Ui::icon (Areas::symbol area), Shared::title record.heading] (Shared::when (Rules::reviewable record.rule, Badges::rule record.rule))) (AppBadges::all record)
+
+    lines record = listConcat [Ui::pair ("Source", record.source), Ui::pair ("Observed", observed record), Ui::pair ("Path", Pick::either (record.path == "", "Not applicable", record.path))] (Shared::facts record)
+
+    // Actions sit under the summary, so they stay in view above a long list of facts.
+    actions (area, record) =
+        offered = controls (area, record, (Watch::activity ()).busy)
+        Shared::when (length offered > 0, Ui::column offered)
+
+    evidence (area, record) = Ui::section ("Observed evidence", "This evidence is not a spyware verdict. Snapshots can become stale; refresh before taking action.", Lists::flatten [told (area, record), [Shared::callout record.summary], Shared::when (Rules::reviewable record.rule, Shared::advice record), Shared::when (Rules::reviewable record.rule, WarningAI::view (area, record)), actions (area, record), [ui::Divider], lines record, [CheckDetails::view (area, record)]])
+
+    nothing () = Ui::section ("Observed evidence", "", [Ui::empty ("doc.text.magnifyingglass", "Inspect the evidence", "Select an entry to see its source, timestamp and collection limits.")])
+
+    located (section, picked) = Lists::find (section.records, \record => record.evidenceId == picked)
+
+    (** The inspector for the selected record: its source, observation time, facts and advice, with the actions it allows. *)
+    export detail : Unit -> ui::Node<Action>
+    detail () = match Availability::visible (Watch::focus ()).focusArea
+        false => Ui::column []
+        true => checkedDetail ()
+
+    (** The record inspector behind its check gate; delivery entry points apply availability first. *)
+    export checkedDetail () = match gated (Watch::focus ()).focusArea
+        true => Ui::column []
+        false => collectedDetail ()
+
+    collectedDetail () =
+        focus = Watch::focus ()
+        match Watch::section focus.focusArea
+            Error _ => nothing ()
+            Success section => match located (section, focus.picked)
+                Success record => evidence (focus.focusArea, record)
+                Error _ => nothing ()
+
+    (** The oldest queued problem as an alert; dismissing it shows the next. *)
+    export alert : Unit -> ui::Node<Action>
+    alert () =
+        activity = Watch::activity ()
+        ui::Alert(title = "Collection needs attention", message = listGet activity.alerts 0 ?: "", visible = length activity.alerts > 0, dismiss = Acts::collect DismissAlert)

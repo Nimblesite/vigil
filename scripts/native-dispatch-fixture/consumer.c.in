@@ -1,0 +1,16 @@
+#include "libOspreyApp.h"
+#include <stdio.h>
+#include <string.h>
+static const struct { const char *key; const char *value; } held[] = {__HELD__};
+const char *vigil_slice(const char *key) {
+    for (unsigned i = 0; i < sizeof held / sizeof held[0]; ++i)
+        if (strcmp(key, held[i].key) == 0) return held[i].value;
+    return "";
+}
+int main(void) {
+    if (osprey_main() != 0) return 1;
+    const char *result = osprey_app_dispatch(__STATE__,__EVENT__);
+    if (!result) return 2;
+    puts(result);
+    return 0;
+}

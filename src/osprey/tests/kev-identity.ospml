@@ -1,0 +1,54 @@
+// [SECURITY-ADVISORIES-KEV-IDENTITY]: unknown identity is neither an installed match nor a clearance.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+import vigil::Findings
+import vigil::Rules
+
+(** Persisted legacy outcomes exercised through the real catalog controls and detail disclosure. *)
+module KevIdentity
+    (** Open a synthetic legacy inventory through the actual internal component composition. *)
+    export opened (kind, cves) =
+        apps = KevRun::apps kind
+        first = KevRun::at (apps, 0)
+        legacy = first(facts = Facts::set (Facts::set (first.facts, "signing", "valid"), "app.cves", cves))
+        writes = KevRun::writes (apps(records = [legacy]), KevRun::packages ())
+        Snap::openWith (Drive::launch ("macos", 0, "[\"--page\",\"advisories\"]"), writes, ObservationComponent::render)
+
+    (** Complete the genuinely requested official catalog download for the chosen CVE. *)
+    export downloaded (session, cve) =
+        asked = ObservationComponent::toolbar (session, "Download CISA catalog")
+        expect (Snap::tickets asked, "scan:1:kev")
+        expect (Doc::text (Snap::request asked, "url"), "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json")
+        text = Advisory::catalog (1, [Advisory::entry cve])
+        ObservationComponent::post (Snap::hold (asked, "work/http", text), Drive::completed ("scan:1:kev", TestLit::kStatus200))
+
+    (** The catalog cannot claim an installed match or clearance from an unverified outcome. *)
+    export unassessed (kind, cves) =
+        done = downloaded (opened (kind, cves), TestLit::kCve20260001)
+        record = KevRun::entry (done, TestLit::kCve20260001)
+        expect (Facts::get (record.facts, TestLit::kApplicability), "not assessed")
+        expect (Rules::key record.rule, "unassessed")
+        expect (Facts::get (record.facts, TestLit::kCheckKevInstalled), "")
+        expect (Findings::resolves (vigil::KnownExploited, record), false)
+        rows = Snap::rendered (done, TestLit::kObservationInventory)
+        picked = ObservationComponent::post (done, Drive::chose (TestLit::kObservationInventory, Snap::revision (done, TestLit::kObservationInventory), Doc::number (rows, "event"), record.evidenceId))
+        expect (Doc::text (Snap::slice (picked, "focus"), "picked"), record.evidenceId)
+        shown = CheckProof::open (picked, "observation-detail", ObservationComponent::post)
+        detail = Doc::write (Snap::rendered (shown, "observation-detail"))
+        expect (contains detail "Not assessed; some apps or formulae lack a completed check", true)
+        expect (contains detail "Matched to an installed version", false)
+        expect (contains detail "CISA KEV correlation with completed version checks", true)
+
+kevIdentityAccuracySuite () =
+    test ("legacy NVD findings without publisher proof cannot confirm an exploited vulnerability", \() =>
+        KevIdentity::unassessed ("affected", "CVE-2026-0001 (HIGH)"))
+    test ("unqueried or unauthenticated app outcomes cannot clear a KEV warning", \() =>
+        forEachList ["unlisted", "unversioned", "os", "clear"] (\kind => KevIdentity::unassessed (kind, "")))
+
+kevPackageApplicabilitySuite () =
+    test ("an OSV report without installed-platform applicability cannot confirm an exploited package", \() =>
+        done = KevIdentity::downloaded (KevIdentity::opened ("unlisted", ""), "CVE-2026-41083")
+        record = KevRun::entry (done, "CVE-2026-41083")
+        KevRun::unassessed record)

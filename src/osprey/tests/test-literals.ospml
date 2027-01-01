@@ -1,0 +1,45 @@
+// [UI-TESTING]: shared literal constants across workflow tests.
+namespace vigiltests
+
+(** Shared string constants referenced across multiple test suites. *)
+module TestLit
+    (** Shared test constant. *)
+    export kApplicationsSafariApp = "/Applications/Safari.app"
+    (** Shared test constant. *)
+    export kFixtureFirefoxApp = "/fixture/Firefox.app"
+    (** Shared test constant. *)
+    export kCve20260001 = "CVE-2026-0001"
+    (** Shared test constant. *)
+    export kApplicability = "applicability"
+    (** Shared test constant. *)
+    export kApplicationstate = "applicationState"
+    (** Shared test constant. *)
+    export kCheckVerify = "check-verify"
+    (** Shared test constant. *)
+    export kCheckKevInstalled = "check.kev.installed"
+    (** Shared test constant. *)
+    export kInspectVerify = "inspect-verify"
+    (** Shared test constant. *)
+    export kInvestigation = "investigation"
+    (** Shared test constant. *)
+    export kLoadBaselines = "load:baselines"
+    (** Shared test constant. *)
+    export kLoadFindings = "load:findings"
+    (** Shared test constant. *)
+    export kLoadHistory = "load:history"
+    (** Shared test constant. *)
+    export kObservationComponent = "observation-component"
+    (** Shared test constant. *)
+    export kObservationInventory = "observation-inventory"
+    (** Shared test constant. *)
+    export kOutFindings = "out/findings"
+    (** Shared test constant. *)
+    export kScan1AppsRoots = "scan:1:apps-roots"
+    (** Shared test constant. *)
+    export kStartupAgent = "startup|agent"
+    (** Shared test constant. *)
+    export kFoundFalse = "{\"found\":false}"
+    (** Shared test constant. *)
+    export kFoundTrue = "{\"found\":true}"
+    (** Shared test constant. *)
+    export kStatus200 = "{\"status\":200}"

@@ -1,0 +1,36 @@
+// [SECURITY-COVERAGE-HONESTY]: ship checks, never advertise missing detectors.
+namespace vigiltests
+
+import ui::Doc
+
+(** Customer navigation and copy reflect only the currently delivered checks. *)
+module DeliveredUI
+    (** Old routes cannot expose an unfinished area's inventory or actions. *)
+    export hidden (first, key) =
+        selected = Drive::post (first, Drive::chose ("sidebar", 1, 0, key))
+        page = Safety::renderedPage (first, selected)
+        expect (contains page "Choose a check", true)
+        expect (contains page "Select a check from the sidebar: Apps, Startup, macOS settings.", true)
+        forEachList ["not implemented", "unavailable", "Only items to review", "Export evidence", "Refresh", "Collection coverage"] (\text => expect (contains page text, false))
+
+(** Exercise hidden routes, the real delivered check and retained warning navigation. *)
+deliveryBoundarySuite () =
+    test ("unfinished checks have no navigation or missing-feature announcements", \() =>
+        first = Drive::started "macos"
+        rows = Doc::items (Doc::field (Drive::at (first, "sidebar", [1]), "rows"))
+        expect (join (mapList (rows, \row => Doc::text (row, "key"))) ",", "attention,apps,startup,protection,review,history,integrity,assistant")
+        forEachList ["processes", "files", "network", "packages", "permissions", "advisories"] (\key => DeliveredUI::hidden (first, key))
+        overview = Doc::write (Drive::node (first, "attention"))
+        forEachList ["not implemented", "unavailable", "Security assessment incomplete", "Continuous spyware", "package checking"] (\text => expect (contains overview text, false))
+        expect (contains overview "Checks launch definitions for hidden paths and reported macOS security settings for disabled protections.", true)
+        expect (contains overview "no findings does not establish safety", true)
+        expect (contains overview "0 of 3 observation areas collected", true))
+    test ("the delivered settings screen and previously reported warnings remain accessible", \() =>
+        first = Drive::open (Drive::launch ("macos", 0, "[]"), Safety::known)
+        expect (contains (Doc::write (Drive::node (first, "attention"))) "previous-process-warning", true)
+        checked = Drive::post (first, Drive::chose ("sidebar", 1, 0, "protection"))
+        page = Doc::write (Drive::node (checked, "investigation"))
+        expect (contains page "disabled protections", true)
+        expect (contains page "coverage.md", true)
+        expect (contains page "Refresh", true)
+        expect (contains page "does not establish safety", true))

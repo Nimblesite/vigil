@@ -1,0 +1,32 @@
+// Implements [DESIGN-FOUNDATIONS] and [DESIGN-MOTION]: the single source of
+// Vigil's semantic colours, spacing and motion. Warm ivory with deep green
+// graphite; orange for review and brick red for high severity.
+namespace vigil
+
+
+(** Vigil's semantic colours, spacing and motion ([DESIGN-FOUNDATIONS]). *)
+module Palette
+    token (name, light, dark) = ui::Token(tokenName = name, tokenLight = light, tokenDark = dark)
+
+    (** Vigil's colour tokens, each with its light and dark value ([DESIGN-FOUNDATIONS]). *)
+    export tokens () = [
+        token ("canvas", "#F5F5F0", "#101715"),
+        token ("surface", "#FFFFFF", "#19221F"),
+        token ("inset", "#EBEEE7", "#202C27"),
+        token ("primary", "#1A2922", "#EDF2E9"),
+        token ("secondary", "#58665D", "#AFBDB2"),
+        token ("accent", "#365D39", "#B7D9A4"),
+        token ("good", "#306342", "#A8D4B2"),
+        token ("caution", "#AD4F00", "#FFA94D"),
+        token ("danger", "#A13D34", "#F4AAA0"),
+        token ("line", "#C6CFC4", "#3E5045"),
+    ]
+
+    (** Vigil's theme: its colour tokens, an 8-point-based spacing scale and motion durations in milliseconds. *)
+    export theme () = ui::Theme(tokens = tokens (), spacing = [4, 8, 12, 20, 28, 36], feedback = 120, settle = 220)
+
+    (** The tokens text is drawn in, each of which must meet WCAG AA contrast on every surface. *)
+    export text () = ["primary", "secondary", "accent", "good", "caution", "danger"]
+
+    (** The tokens text is drawn on. *)
+    export surfaces () = ["canvas", "surface", "inset"]

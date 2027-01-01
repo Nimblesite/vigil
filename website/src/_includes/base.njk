@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ title }} — Vigil</title>
+<meta name="description" content="{{ description or site.description }}">
+<meta name="theme-color" content="#101715">
+<link rel="icon" href="/assets/mark.png" type="image/png">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><a class="brand" href="/" aria-label="Vigil home"><img src="/assets/mark.png" width="30" height="30" alt="">vigil</a><nav aria-label="Main"><a href="/about/">The approach</a><a href="/journal/">Journal</a><a href="/docs/">Docs</a>{% if film.currentUI %}<a href="/#film">Films ↗</a>{% endif %}</nav></header>
+<main id="main">{{ content | safe }}</main>
+<footer><a class="brand" href="/">vigil</a><p>Clarity is protection.</p><nav aria-label="Footer"><a href="/docs/">Field guide</a><a href="/privacy/">Privacy</a></nav><small>Independent. Native. In development.<br>© 2026 Vigil</small></footer>
+</body></html>

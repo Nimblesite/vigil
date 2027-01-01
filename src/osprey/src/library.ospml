@@ -1,0 +1,106 @@
+// Implements [DESIGN-SYSTEM], [DESIGN-IDENTITY], [DESIGN-STATUS] and
+// [DESIGN-MOTION]: the design library route. Demonstration data only: it never inspects the device and
+// changes no protection.
+namespace vigil
+
+import ui::Contrast
+import ui::Lists
+import ui::Pick
+import ui::Themes
+import ui::Ui
+
+type Specimen =
+    specimenKey : string
+    specimenTitle : string
+    specimenApp : string
+    specimenSymbol : string
+    specimenSeverity : string
+    specimenDetail : string
+    specimenEvidence : string
+
+(** The design library: every component, state and token on sample data ([DESIGN-SYSTEM]). *)
+module Library
+    specimen (key, title, app, symbol, severity, detail, evidence) = Specimen(specimenKey = key, specimenTitle = title, specimenApp = app, specimenSymbol = symbol, specimenSeverity = severity, specimenDetail = detail, specimenEvidence = evidence)
+
+    // Synthetic observations only.
+    specimens () = [
+        specimen ("capture", "Screen capture needs a closer look", "Atlas Helper", "rectangle.dashed.badge.record", "high", "A background helper appears in the screen-capture fixture. Confirm that this access is expected before deciding what to change.", "Synthetic capture observation · 10:42:18"),
+        specimen ("startup", "A new item starts at login", "Northstar Sync", "arrow.clockwise.circle", "review", "A launch agent was added after the previous inventory. Background activity is common in sync tools; check the publisher and purpose.", "Synthetic launch-agent change · 10:38:04"),
+        specimen ("network", "An unfamiliar connection", "Atlas Helper", "network", "review", "This fixture connects a background process to an unfamiliar destination. A connection alone does not establish data theft.", "collector.example.invalid:443 · synthetic flow"),
+    ]
+
+    coverageStrip () = [ui::Good, ui::Good, ui::Good, ui::Good, ui::Secondary, ui::Secondary]
+
+    hero () = Ui::column [Shared::eyebrow "Your device. In plain sight.", Ui::styled ("Clarity is protection.", ui::Display, ui::Primary), Ui::styled ("Review what changed. Understand what matters.", ui::Lead, ui::Secondary)]
+
+    overview () = Ui::section ("Collection coverage", "File access is denied. Network inspection is unavailable in this fixture.", [
+        Ui::row [Shared::title "4 of 6 areas available", ui::Spacer, Badges::coverage Partial],
+        ui::Segments(tones = coverageStrip (), label = "4 areas available, 1 denied, 1 unsupported"),
+    ])
+
+    specimenRow item = Ui::entry (item.specimenKey, item.specimenSymbol, "", Ui::column [Ui::caption item.specimenApp, Shared::headline item.specimenTitle, Badges::severity item.specimenSeverity])
+
+    inspected item = Ui::section ("Evidence inspector", "", [
+        Ui::icon item.specimenSymbol, Shared::title item.specimenApp, Shared::callout item.specimenDetail, ui::Divider,
+        Ui::pair ("Source", item.specimenEvidence), Ui::pair ("Confidence", "Illustrative · not an assessment"), Ui::pair ("Next step", "Verify the app’s purpose and expected access."),
+    ])
+
+    inspector demo = match Lists::find (specimens (), \item => item.specimenKey == demo.demoFinding)
+        Error _ => Ui::section ("Evidence inspector", "", [Shared::muted "Select a finding to inspect its evidence."])
+        Success item => inspected item
+
+    // Inside a scrolling page the list and its inspector keep their natural height.
+    findings demo = Ui::column [
+        Ui::row [Shared::heading "Worth your attention", ui::Spacer, Shared::muted "3 findings"],
+        Shared::inspected (Ui::rows (mapList (specimens (), \item => specimenRow item), demo.demoFinding, Acts::set PickDemoFinding), inspector demo),
+    ]
+
+    coverages () = [Available, Partial, Denied, Unsupported, Failed, Stale]
+
+    states demo = Ui::section ("01 / Status is never just a colour", "", [
+        Ui::row (mapList (coverages (), \cover => Badges::coverage cover)),
+        Ui::row (mapList (["information", "review", "high", "critical"], \level => Badges::severity level)),
+        ui::Divider,
+        Ui::picker ("Preview coverage", mapList (coverages (), \cover => Ui::choice (Coverages::key cover, Coverages::key cover)), demo.demoCoverage, Acts::set DemoCoverage),
+        Ui::row [Ui::text "Selected collection state", ui::Spacer, Badges::coverage (Coverages::named demo.demoCoverage ?: Partial)],
+    ])
+
+    controls demo = Ui::section ("02 / Controls & feedback", "Gallery settings are session-only and never change device protection.", [
+        Ui::toggle ("Notify me when collection becomes unavailable", demo.demoAlerts, Acts::turn DemoAlerts),
+        Ui::field ("", demo.demoNote, "Investigation note", Acts::set DemoNote),
+        Ui::row [Ui::action (Pick::either (demo.demoSaved, "Saved in this session", "Save note"), "square.and.arrow.down", ui::Prominent, trim demo.demoNote != "", Acts::demo DemoSave), Ui::button ("Clear", "xmark", Acts::demo DemoClear)],
+    ])
+
+    typography () = Ui::section ("03 / System typography", "", [Ui::styled ("A quieter kind of confidence.", ui::Display, ui::Primary), Shared::heading "The important details, beautifully legible.", Ui::text "System fonts respect the platform, scale with accessibility settings, and keep evidence readable.", Shared::mono "SHA-256  8a2c…f019"])
+
+    swatch item = ui::Swatch(name = item.tokenName, light = item.tokenLight, dark = item.tokenDark)
+
+    identity () = Ui::section ("Vigil / Working identity", "Provisional name and generated mark; trademark and final icon production review remain open.", [
+        Shared::brand (), Ui::styled ("Nothing hidden.\nNothing overstated.", ui::Display, ui::Primary),
+        Ui::styled ("An aperture for attention. A quiet centre. Space to see clearly.", ui::Lead, ui::Secondary),
+        Ui::row (mapList (Palette::tokens (), \item => swatch item)),
+    ])
+
+    motion demo = Ui::section ("Motion with a purpose", "", listConcat [
+        Shared::heading "120 ms to acknowledge. 220 ms to settle.",
+        Shared::muted "No pulsing alarms, rotating radars or perpetual animation. Reduced Motion removes custom transitions entirely.",
+        Ui::action (Pick::either (demo.demoRevealed, "Close detail", "Reveal detail"), "sparkles", ui::Prominent, true, Acts::demo DemoReveal),
+    ] (Shared::when (demo.demoRevealed, Ui::pair ("Collection updated", "The source and collection time remain attached to the observation."))))
+
+    footer () = Ui::row [Ui::caption "Local by default. AI is optional.", ui::Spacer, Shared::eyebrow "Demonstration data"]
+
+    (** The design library `--studio` opens: every component, state and token on sample data, with no collection ([DESIGN-SYSTEM]). *)
+    export page : Unit -> ui::Node<Action>
+    page () =
+        demo = Watch::demo ()
+        Ui::screen ("Design library", "", [], [hero (), overview (), findings demo, states demo, controls demo, typography (), identity (), motion demo, footer ()])
+
+    (** WCAG ratio of a text role on a surface in one appearance. *)
+    export contrast (text, surface, dark) =
+        foreground = Themes::named (Palette::theme (), text)
+        background = Themes::named (Palette::theme (), surface)
+        match foreground
+            Error _ => 0.0
+            Success fore => match background
+                Error _ => 0.0
+                Success back => Contrast::ratio (Pick::either (dark, fore.tokenDark, fore.tokenLight), Pick::either (dark, back.tokenDark, back.tokenLight))

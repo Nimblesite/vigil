@@ -1,0 +1,99 @@
+// [AGENT-HANDOFF]: real warning controls preview minimized context before disclosure.
+namespace vigiltests
+
+import ui::Doc
+import ui::Requests
+import ui::Pick
+import ui::Lists
+import vigil::Codec
+import vigil::Findings
+
+module WarningAiLit
+    export kWarningAiOpen = "warning-ai:open"
+
+(** Synthetic warning and owned dispatches; no AI application or network is invoked. *)
+module WarningAIRun
+    (** Open one synthetic warning through the real store and saved-finding completion. *)
+    export opened (area, record) =
+        finding = Findings::create (area, record, 1700000000)
+        held = [Requests::write ("section/${vigil::Areas::key area}", Codec::sectionText (Flags::section (area, vigil::Partial, [record]))), Requests::write ("saved/findings", Doc::write (Codec::findings [finding]))]
+        opened = Snap::openWith (Drive::launch ("macos", 0, "[]"), held, vigil::Regions::render)
+        loaded = Snap::step (opened, Drive::completed (TestLit::kLoadFindings, TestLit::kFoundTrue))
+        expect (length (Snap::findings loaded), 1)
+        loaded
+
+    first () =
+        original = Flags::record ("private-device-name", vigil::HiddenStartup)
+        opened (vigil::Startup, original(path = "/private/secret/path", summary = "secret-command-token"))
+
+    control (session, label) = Snap::eventOf (session, "attention", "label", label)
+
+    (** Expand the exact framework-issued disclosure and require that expansion sends nothing. *)
+    export expanded session =
+        inspector = Doc::field (Shown::part (Snap::rendered (session, "attention"), 2), "aside")
+        control = Lists::find (Doc::items (Doc::field (inspector, "children")), \node => Doc::text (node, "title") == "Expand or Fix With AI") ?: JsonNull
+        expect (Doc::text (control, "kind"), "disclosure")
+        event = Doc::number (control, "event")
+        expect (event >= 0, true)
+        opened = Snap::step (session, Drive::turned ("attention", Snap::revision (session, "attention"), event, true))
+        expect (Doc::flag (Snap::slice (opened, "query"), "warningAIOpen"), true)
+        expect (Snap::tickets opened, "")
+        opened
+
+    preview session =
+        text = Doc::write (Snap::rendered (session, "attention"))
+        expect (contains text "Names, paths and raw evidence are excluded", true)
+        expect (contains text "AI advice is unverified", true)
+        expect (contains text "Expand or Fix With AI", true)
+
+    context request =
+        arguments = Doc::field (request, "arguments")
+        text = Doc::text (arguments, "text")
+        expect (contains text "hidden-startup", true)
+        expect (contains text "current state requires verification", true)
+        expect (contains text "secret-command-token", false)
+        expect (contains text "/private/secret/path", false)
+        expect (contains text "private-device-name", false)
+        expect (contains text "Ask for approval before changing", true)
+        expect (byteLength text < 5000, true)
+
+    client (session, claude) =
+        label = Pick::either (claude, "Open Claude Code with this context", "Open Codex with this context")
+        event = control (session, label)
+        expect (event >= 0, true)
+        asked = Snap::tapped (session, "attention", event)
+        request = Snap::request asked
+        expect (Snap::tickets asked, WarningAiLit::kWarningAiOpen)
+        expect (Doc::text (request, "kind"), "host-call")
+        expect (Doc::text (request, "namespace"), "macos.navigation")
+        expect (Doc::text (request, "operation"), "open-url-query")
+        expect (Doc::text (Doc::field (request, "arguments"), "base"), Pick::either (claude, "claude-cli://open", "codex://new"))
+        expect (Doc::text (Doc::field (request, "arguments"), "parameter"), Pick::either (claude, "q", "prompt"))
+        expect (Doc::text (Doc::field (request, "arguments"), "application"), Pick::either (claude, "com.anthropic.claude-code-url-handler", "com.openai.codex"))
+        context request
+        expect (contains (Doc::write (Snap::rendered (session, "attention"))) (jsonQuote (Doc::text (Doc::field (request, "arguments"), "text")) ?: "missing preview"), true)
+        asked
+
+    unavailable session =
+        failed = Snap::step (session, Drive::failed (WarningAiLit::kWarningAiOpen, "No installed handler"))
+        expect (contains (Doc::write (Snap::slice (failed, "activity"))) "Install Codex", true)
+        expect (contains (Doc::write (Snap::slice (failed, "activity"))) "register its link handler", true)
+        expect (Doc::write (Snap::slice (failed, "review")), Doc::write (Snap::slice (session, "review")))
+        expect (Snap::tickets failed, "")
+        succeeded = Snap::step (session, Drive::completed (WarningAiLit::kWarningAiOpen, "{\"opened\":true}"))
+        expect (Doc::write (Snap::slice (succeeded, "review")), Doc::write (Snap::slice (session, "review")))
+        expect (length (Snap::findings succeeded), 1)
+        expect (Snap::tickets succeeded, "")
+
+    (** Exercise both installed-client handoffs without performing their host effects. *)
+    export run () =
+        first = first ()
+        preview first
+        blocked = Snap::tapped (first, "attention", control (first, "Open Codex with this context"))
+        expect (Snap::tickets blocked, "")
+        expect (contains (Doc::write (Snap::slice (blocked, "activity"))) "context preview", true)
+        opened = expanded first
+        forEachList [false, true] (\claude => unavailable (client (opened, claude)))
+
+warningAIHandOffSuite () =
+    test ("warning AI handoff requires preview, minimizes context and reports unavailable clients without resolving warnings", \() => WarningAIRun::run ())

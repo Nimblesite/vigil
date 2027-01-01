@@ -1,0 +1,76 @@
+// [SECURITY-PACKAGES-SOURCES] [SECURITY-COVERAGE-HONESTY]: internal component workflow.
+namespace vigiltests
+
+import ui::Doc
+import ui::Requests
+import vigil::Rules
+import vigil::Facts
+
+module SourceWorkflowLit
+    export kScan1Package = "scan:1:package-check"
+
+(** Exercises the real package component while production navigation quarantines it. *)
+module SourceComponent
+    (** Start the real store with a saved warning and a synthetic installed receipt. *)
+    export first () =
+        held = mapList (["section/packages", "saved/findings"], \key => Requests::write (key, Unsolicited::held key))
+        Snap::openWith (Drive::launch ("macos", 0, "[\"--page\",\"packages\"]"), held, ObservationComponent::render)
+
+    (** Deliver through the dispatcher while retaining every previous slice write. *)
+    export post (before, event, report) = Snap::stepWith (Snap::hold (before, "work/run", report), event, ObservationComponent::render)
+
+    (** A complete Homebrew result with no matches, not independent source evidence. *)
+    export empty () = "{\"findings\":[],\"checked\":1,\"complete\":true,\"skipped_formulae\":[],\"outdated_without_sbom\":[],\"unscanned_formulae\":{}}"
+
+    (** Approve the actual disclosure control and issue the real bounded capability. *)
+    export asked () =
+        first = first ()
+        expect (contains (Doc::write (Drive::node (first.snapEnvelope, "sidebar"))) "Packages", false)
+        expect (contains (Doc::write (Snap::rendered (first, TestLit::kObservationComponent))) "Allow this package check", true)
+        expect (contains (Doc::write (Snap::rendered (first, TestLit::kInvestigation))) "Allow this package check", false)
+        expect (Snap::tickets first, TestLit::kLoadFindings)
+        loaded = post (first, Drive::completed (TestLit::kLoadFindings, TestLit::kFoundTrue), "")
+        toggle = ObservationComponent::control (first, 1)
+        approved = post (loaded, Drive::turned (TestLit::kObservationComponent, Snap::revision (loaded, TestLit::kObservationComponent), toggle, true), "")
+        expect (Doc::flag (Snap::slice (approved, "query"), "consent"), true)
+        run = ObservationComponent::control (approved, 2)
+        asked = post (approved, Drive::tap (TestLit::kObservationComponent, Snap::revision (approved, TestLit::kObservationComponent), run), "")
+        expect (Snap::tickets asked, SourceWorkflowLit::kScan1Package)
+        expect (Doc::flag (Snap::slice (asked, "query"), "consent"), false)
+        asked
+
+    (** The saved vulnerability stays visible after returning to the real Review page. *)
+    export review finished =
+        opened = post (finished, Drive::chose ("sidebar", Snap::revision (finished, "sidebar"), 0, "review"), "")
+        expect (Doc::text (Snap::slice (opened, "route"), "tab"), "review")
+        expect (contains (Doc::write (Snap::rendered (opened, "review"))) "Known vulnerability reported", true)
+        expect (contains (Doc::write (Doc::field (Snap::store opened, "review"))) "package-vulnerability", true)
+        expect (Doc::text (Drive::at (opened.snapEnvelope, "root", [0, 1]), "key"), "review")
+        expect (contains (Doc::write (Doc::field (Snap::store opened, "review"))) "resolved", false)
+        expect (Snap::tickets opened, "")
+
+sourceCoverageWorkflow () =
+    test ("an approved aggregate check retains partial source coverage and the saved warning", \() =>
+        SourceBoundary::verify ()
+        asked = SourceComponent::asked ()
+        finished = SourceComponent::post (asked, Drive::completed (SourceWorkflowLit::kScan1Package, "{\"status\":0,\"stderr\":\"\"}"), SourceComponent::empty ())
+        expect (contains (Doc::write (Doc::field (Snap::store finished, "review"))) "resolved", false)
+        expect (Snap::summary (finished, vigil::Packages), "partial:1")
+        expect (contains (Snap::reason (finished, vigil::Packages)) "Independent", true)
+        expect (Rules::key (Snap::record (finished, vigil::Packages, 0)).rule, "package-check-incomplete")
+        SourceComponent::review finished)
+
+sourcePositiveWorkflow () =
+    test ("source gaps preserve an exact-version reported vulnerability beside incomplete coverage", \() =>
+        asked = SourceComponent::asked ()
+        finished = SourceComponent::post (asked, Drive::completed (SourceWorkflowLit::kScan1Package, "{\"status\":1,\"stderr\":\"\"}"), PackageRun::affected ())
+        expect (Snap::summary (finished, vigil::Packages), "partial:1")
+        record = Snap::record (finished, vigil::Packages, 0)
+        expect (Rules::key record.rule, "package-vulnerability")
+        expect (contains (Facts::get (record.facts, "package.cves")) "CVE-2023-38545", true)
+        expect (Facts::get (record.facts, "package.sources"), "incomplete")
+        SourceComponent::review finished)
+
+sourceWorkflowSuite () =
+    sourceCoverageWorkflow ()
+    sourcePositiveWorkflow ()

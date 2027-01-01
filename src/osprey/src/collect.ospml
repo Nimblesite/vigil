@@ -1,0 +1,223 @@
+// Implements [SECURITY-COLLECTORS], [SECURITY-COLLECTORS-IDENTITY],
+// [SECURITY-COLLECTORS-NETWORK] and [SECURITY-COLLECTORS-ADVISORIES]: scan
+// completions and the explicit supplements (signature inspection, socket
+// snapshot, advisory catalogs, folder inspection and export).
+namespace vigil
+
+import ui::Doc
+import ui::Pick
+import ui::Requests
+import ui::Runtime
+
+(** Routes a full snapshot's completions to the stage that continues each area ([SECURITY-COLLECTORS]). *)
+module Collect
+    run (executable, arguments, timeout) = ui::Run(executable = executable, arguments = arguments, timeout = timeout, outputLimit = 8000000, plist = false, runSlice = "work/run")
+
+    (** The standard output of `executable` from its completion, or the reason it did not succeed; the output is held by the host under `work/run`. *)
+    export ran (executable, result) = Results::succeeded (executable, Results::ran (result, perform ui::Slices.fetch "work/run"))
+
+    stageArea stage = match stage
+        "apps-roots" => Apps
+        "apps-nested" => Apps
+        "apps-plists" => Apps
+        "ps" => Processes
+        "running" => Processes
+        "launch-roots" => Startup
+        "launch-plists" => Startup
+        "files" => Files
+        "sockets" => Network
+        "cellars" => Packages
+        "kegs" => Packages
+        "receipts" => Packages
+        _ => Protection
+
+    processReason () = "Point-in-time process snapshot; no execution monitoring or behavior attribution."
+
+    processes (context, store, result) = match ran ("/bin/ps", result)
+        Error problem => Scanning::complete (context, store, Flow::failed (Processes, problem, context.now), [])
+        Success output => match Parse::processes (output, context.now)
+            Error problem => Scanning::complete (context, store, Flow::failed (Processes, problem, context.now), [])
+            Success records =>
+                scan = store.scan
+                Flow::ask (store(scan = scan(partial = records)), "running", ui::RunningApplications, [])
+
+    running (context, store, outcome) =
+        issues = match outcome
+            Error problem => ["Running application metadata unavailable: ${problem} Retry the scan; application state remains unknown."]
+            Success _ => []
+        Scanning::complete (context, store, Flow::scoped (Processes, processReason (), issues, RunningApps::annotate (store.scan.partial, outcome ?: []), context.now), [])
+
+    noted (store, name, executable, outcome, now) =
+        scan = store.scan
+        match outcome
+            Success output =>
+                item = Parse::protection (name, executable, output, now)
+                issues = Pick::either (Facts::get (item.facts, "disabled") == "", listAppend scan.issues "${name}: unrecognized status; protection state unknown. Read the reported output and retry with a supported macOS/Vigil version. Earlier warnings remain unresolved.", scan.issues)
+                store(scan = scan(partial = listAppend scan.partial item, issues = issues))
+            Error problem => store(scan = scan(issues = listAppend scan.issues "${name}: ${problem}"))
+
+    kSpctl = "/usr/sbin/spctl"
+    kCsrutil = "/usr/bin/csrutil"
+
+    tool stage = Pick::either (stage == "gatekeeper", kSpctl, kCsrutil)
+
+    checked (stage, outcome) = match outcome
+        Success result => ran (tool stage, result)
+        Error problem => Error(message = problem)
+
+    // Each protection check runs alone; a failed check is reported and the others still run.
+    protection (context, store, stage, outcome) = match stage
+        "sip" => Flow::ask (noted (store, Protections::integrity, kCsrutil, checked (stage, outcome), context.now), "ssv", run (kCsrutil, ["authenticated-root", "status"], 10000), [])
+        "ssv" => Flow::ask (noted (store, Protections::sealed, kCsrutil, checked (stage, outcome), context.now), "gatekeeper", run (kSpctl, ["--status"], 10000), [])
+        _ => protected (context, noted (store, Protections::gatekeeper, kSpctl, checked (stage, outcome), context.now))
+
+    protected (context, store) = Scanning::complete (context, store, Flow::scoped (Protection, "Protection configuration only; not a forensic verification of all system files.", store.scan.issues, store.scan.partial, context.now), [])
+
+    (** The directory listings the host holds under `work/listing`. *)
+    export listed () = Results::listings (perform ui::Slices.fetch "work/listing")
+
+    socketReason () = "Open IP sockets at the moment of collection, with numeric endpoints. Payloads, byte counts and domain names are not collected and nothing is blocked; a process can exit and its PID be reused between snapshot and display. Listening ports and ordinary connections are not spyware evidence."
+
+    (** An open-socket snapshot as a section: every socket `lsof` read, or the visible reason it could not ([SECURITY-COLLECTORS-NETWORK]). *)
+    export sockets (context, result) = match ran ("/usr/sbin/lsof", result)
+        Error problem => Flow::failed (Network, problem, context.now)
+        Success output => match Sockets::decode (output, context.now)
+            Error problem => Flow::failed (Network, problem, context.now)
+            Success records => Flow::scoped (Network, socketReason (), [], records, context.now)
+
+    succeeded (context, store, stage, result) = match stage
+        "apps-roots" => Stages::appRootsDone (store, listed ())
+        "apps-nested" => Stages::appNestedDone (store, listed ())
+        "apps-plists" => Stages::appsDone (context, store)
+        "ps" => processes (context, store, result)
+        "running" => running (context, store, RunningApps::decode result)
+        "launch-roots" => Stages::launchRootsDone (store, listed ())
+        "launch-plists" => Stages::launchDone (context, store)
+        "files" => Scanning::complete (context, store, Stages::hiddenFiles (context, store, listed ()), [])
+        "sockets" => Scanning::complete (context, store, sockets (context, result), [])
+        "cellars" => Stages::cellarsDone (context, store, listed ())
+        "kegs" => Stages::kegsDone (context, store, listed ())
+        "receipts" => Stages::receiptsDone (context, store)
+        "history" => Scanning::archived (context, store, result)
+        _ => Supplements::succeeded (context, store, stage, result)
+
+    failed (context, store, stage, problem) = match NpmScan::owns stage
+        true => NpmScan::failed (store, problem)
+        false => failedOther (context, store, stage, problem)
+
+    failedOther (context, store, stage, problem) = match stage
+        "package-check" => PackageChecks::failed (context, store, problem)
+        "package-vendor-curl" => VendorPackages::failed (context, store, problem)
+        "package-cve" => PackageCve::failed (context, store, problem)
+        "package-github" => PackageGithub::failed (context, store, problem)
+        "running" => running (context, store, Error(message = problem))
+        "history" => Runtime::step (Flow::alert (store, problem))
+        "sip" => protection (context, store, stage, Error(message = problem))
+        "ssv" => protection (context, store, stage, Error(message = problem))
+        "gatekeeper" => protection (context, store, stage, Error(message = problem))
+        _ => match Supplements::owns stage
+            true => match PackageNvd::owns stage
+                true => PackageNvd::failed (context, store, stage, problem)
+                false => Pick::either (AppChecks::owns stage, AppChecks::failed (context, store, stage, problem), Supplements::failed (store, problem))
+            false => Scanning::complete (context, store, Flow::failed (stageArea stage, problem, context.now), [])
+
+    protectionStage stage = stage == "sip" || stage == "ssv" || stage == "gatekeeper"
+
+    (** [SECURITY-COLLECTORS-COMPLETIONS]: accept and consume only the outstanding request. *)
+    export stage : (ui::Context, Store, int, string, Result<Json, string>) -> ui::Step<Store>
+    stage (context, store, generation, name, outcome) = match generation == store.scan.generation && store.scan.inflight == Flow::ticket (store, name)
+        false => Runtime::step store
+        true =>
+            scan = store.scan
+            waiting = store(scan = scan(inflight = ""))
+            Pick::either (protectionStage name, protection (context, waiting, name, outcome), routed (context, waiting, name, outcome))
+
+    routed (context, store, name, outcome) = match outcome
+        Success result => match BulkReceipts::check (store.scan, result)
+            Success _ => succeeded (context, store, name, result)
+            Error problem => failed (context, store, name, problem)
+        Error problem => failed (context, store, name, problem)
+
+(** Explicit collection outside a full snapshot: signature inspection, the socket snapshot, advisory catalogs, folder inspection and report export. *)
+module Supplements
+    (** True when `stage` belongs to an explicit supplement rather than a full snapshot. *)
+    export owns stage = NpmScan::owns stage || PackageNvd::owns stage || AppChecks::owns stage || stage == "package-check" || stage == "package-vendor-curl" || stage == "package-cve" || stage == "package-github" || stage == "inspect-verify" || stage == "inspect-entitlements" || stage == "observe" || stage == "kev" || stage == "kev-file" || stage == "folder" || stage == "folder-files"
+
+    kDone = "Collection finished"
+
+    (** Ends a supplement with `problem` shown as an alert; evidence already collected stays. *)
+    export failed (store, problem) =
+        scan = store.scan
+        Runtime::step (Flow::alert (Flow::progress (store(scan = scan(inspecting = "")), false, kDone), problem))
+
+    (** Begins an explicit supplement with a fresh identity unless collection is running. *)
+    export begin : (Store, string, string, ui::Capability) -> ui::Step<Store>
+    begin (store, stage, label, capability) = match store.activity.busy
+        true => Runtime::step store
+        false => fresh (store, stage, label, capability)
+
+    // [SECURITY-COLLECTORS-COMPLETIONS]: a previous operation cannot authorize this one.
+    fresh (store, stage, label, capability) =
+        scan = store.scan
+        generation = satAdd scan.generation 1
+        match generation > scan.generation
+            false => Runtime::step (Flow::alert (store, "Request identifiers exhausted. Restart Vigil before retrying; earlier findings remain unresolved."))
+            true => Flow::ask (Flow::progress (store(scan = scan(generation = generation)), true, label), stage, capability, [])
+
+    (** Takes a one-time snapshot of open IP sockets with `lsof`, numeric endpoints only ([SECURITY-COLLECTORS-NETWORK]). *)
+    export observe store = begin (store, "observe", "Observing open IP sockets…", Stages::sockets ())
+
+    (** Downloads CISA's public KEV catalog; no device data is sent ([SECURITY-COLLECTORS-ADVISORIES]). *)
+    export download store = begin (store, "kev", "Downloading public CISA catalog; no device data is sent…", ui::Http(method = "GET", url = Catalog::feed, headers = [], body = "", responseLimit = Catalog::limit, deadline = 30000, responseSlice = "work/http"))
+
+    (** Asks the person to choose a KEV-format catalog file. *)
+    export importCatalog store = begin (store, "kev-file", "Choose a KEV-format catalog…", ui::ChooseFile(types = ["json"], chosenLimit = Catalog::limit, chosenSlice = "work/chosen"))
+
+    (** Asks the person to choose a folder whose hidden entries to inspect. *)
+    export chooseFolder store = begin (store, "folder", "Choose a folder to inspect…", ui::ChooseFolder)
+
+    // A finished supplement opens its area, so what it found is in front of the person.
+    shown (step, area) = step(stepStore = (Inputs::area (step.stepStore, area)).stepStore)
+
+    catalog (context, store, parsed) = match parsed
+        Error problem => failed (store, problem)
+        Success section => shown (Scanning::replace (context, store, section, []), section.area)
+
+    downloaded (context, store, result) = match Doc::number (result, "status")
+        200 => catalog (context, store, Catalog::downloaded (perform ui::Slices.fetch "work/http", context.now))
+        status => failed (store, Results::http status)
+
+    imported (context, store, result) = match Results::cancelled result
+        true => Runtime::step (Flow::progress (store, false, kDone))
+        false => catalog (context, store, Catalog::imported (perform ui::Slices.fetch "work/chosen", context.now))
+
+    folder (store, result) = match Results::cancelled result
+        true => Runtime::step (Flow::progress (store, false, kDone))
+        false =>
+            scan = store.scan
+            Flow::ask (store(scan = scan(folder = Results::chosen result)), "folder-files", ui::ListDirectories(directories = [Results::chosen result], entryLimit = 2000, listSlice = "work/listing"), [])
+
+    (** Continues a supplement with its completion: signature inspection, sockets, catalogs or the chosen folder. *)
+    export succeeded (context, store, stage, result) = match NpmScan::owns stage
+        true => NpmScan::completed (context, store, stage, result)
+        false => succeededOther (context, store, stage, result)
+
+    succeededOther (context, store, stage, result) = match stage
+        "package-check" => PackageChecks::completed (context, store, result)
+        "package-vendor-curl" => VendorPackages::completed (context, store, result)
+        "package-cve" => PackageCve::completed (context, store, result)
+        "package-github" => PackageGithub::completed (context, store, result)
+        "inspect-verify" => Inspection::verified (context, store, result)
+        "inspect-entitlements" => Inspection::entitled (context, store, result)
+        "observe" => shown (Scanning::replace (context, store, Collect::sockets (context, result), []), Network)
+        "kev" => downloaded (context, store, result)
+        "kev-file" => imported (context, store, result)
+        "folder" => folder (store, result)
+        "folder-files" => shown (Scanning::replace (context, store, Stages::hiddenFiles (context, store, Collect::listed ()), []), Files)
+        _ => match PackageNvd::owns stage
+            true => PackageNvd::completed (context, store, stage, result)
+            false => Pick::either (AppChecks::owns stage, AppChecks::completed (context, store, stage, result), Runtime::step store)
+
+    (** Writes the current report and asks where to save it; the save panel is the explicit approval. *)
+    export exportReport : (ui::Context, Store) -> ui::Step<Store>
+    exportReport (context, store) = ui::Step(stepStore = store, requests = [Requests::ask ("export", ui::SaveFile(suggested = "vigil-evidence.json", exportSlice = "out/export"))], writes = [Requests::write ("out/export", Scanning::report (context.now, []))])

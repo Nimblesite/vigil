@@ -1,0 +1,187 @@
+// Implements [SECURITY-EVIDENCE] and [SECURITY-COVERAGE]: observations keep
+// their source, time, collection limits and assessment. Field names are
+// unique across the program until Osprey #273 is fixed.
+namespace vigil
+
+import ui::Lists
+
+type Area = Apps | Processes | Startup | Files | Protection | Packages | Network | Permissions | Advisories
+
+type Coverage = Available | Partial | Denied | Unsupported | Failed | Stale
+
+(** A review rule. Exposure and review are never malware verdicts. *)
+type Rule = Information | SignatureReview | SandboxExposure | HiddenStartup | ProtectionDisabled | PackageVulnerability | PackageCheckIncomplete | AppVulnerability | KnownExploited | Unassessed
+
+type Status = Fresh | Acknowledged | Investigating | Resolved | Suppressed
+
+type Fact =
+    factKey : string
+    factValue : string
+
+type Evidence =
+    evidenceId : string
+    heading : string
+    summary : string
+    path : string
+    source : string
+    observed : int
+    facts : List<Fact>
+    rule : Rule
+
+type Section =
+    area : Area
+    coverage : Coverage
+    reason : string
+    records : List<Evidence>
+    collected : int
+
+type Finding =
+    findingId : string
+    findingArea : Area
+    findingRule : Rule
+    subject : Evidence
+    status : Status
+    firstSeen : int
+    lastSeen : int
+    note : string
+    expires : int
+
+type Baseline =
+    baselinePath : string
+    sha256 : string
+    bytes : int
+    device : int
+    inode : int
+    recorded : int
+
+type AgentConfig =
+    configName : string
+    provider : string
+    model : string
+    configId : string
+    contractHash : string
+
+type Change =
+    changeKind : string
+    changed : Evidence
+
+(** The evidence areas: their keys, titles and symbols. *)
+module Areas
+    (** Every evidence area, in sidebar order. *)
+    export all () = [Apps, Processes, Startup, Files, Protection, Packages, Network, Permissions, Advisories]
+
+    (** The stable key an area is stored and navigated by. *)
+    export key area = match area
+        Apps => "apps"
+        Processes => "processes"
+        Startup => "startup"
+        Files => "files"
+        Protection => "protection"
+        Packages => "packages"
+        Network => "network"
+        Permissions => "permissions"
+        Advisories => "advisories"
+
+    (** An area's reader-facing name. *)
+    export title area = match area
+        Apps => "Apps"
+        Processes => "Processes"
+        Startup => "Startup"
+        Files => "Files"
+        Protection => "macOS settings"
+        Packages => "Packages"
+        Network => "Network"
+        Permissions => "Permissions"
+        Advisories => "Advisories"
+
+    (** The SF Symbol that stands for an area. *)
+    export symbol area = match area
+        Apps => "app.badge"
+        Processes => "waveform.path.ecg"
+        Startup => "power"
+        Files => "folder"
+        Protection => "lock.shield"
+        Packages => "shippingbox"
+        Network => "network"
+        Permissions => "hand.raised"
+        Advisories => "exclamationmark.bubble"
+
+    (** The area whose key is `text`, or an error when none is. *)
+    export named text = Lists::find (all (), \area => key area == text)
+
+(** Coverage states by stable key. *)
+module Coverages
+    (** The stable key a coverage state is stored by. *)
+    export key coverage = match coverage
+        Available => "available"
+        Partial => "partial"
+        Denied => "denied"
+        Unsupported => "unsupported"
+        Failed => "failed"
+        Stale => "stale"
+
+    (** The coverage state whose key is `text`, or an error when none is. *)
+    export named text = Lists::find ([Available, Partial, Denied, Unsupported, Failed, Stale], \coverage => key coverage == text)
+
+(** Review rules by stable key. *)
+module Rules
+    (** The stable key a review rule is stored by. *)
+    export key rule = match rule
+        Information => "information"
+        SignatureReview => "signature-review"
+        SandboxExposure => "sandbox-exposure"
+        HiddenStartup => "hidden-startup"
+        ProtectionDisabled => "protection-disabled"
+        PackageVulnerability => "package-vulnerability"
+        PackageCheckIncomplete => "package-check-incomplete"
+        AppVulnerability => "app-vulnerability"
+        KnownExploited => "known-exploited"
+        Unassessed => "unassessed"
+
+    (** The review rule whose key is `text`, or an error when none is. *)
+    export named text = Lists::find ([Information, SignatureReview, SandboxExposure, HiddenStartup, ProtectionDisabled, PackageVulnerability, PackageCheckIncomplete, AppVulnerability, KnownExploited, Unassessed], \rule => key rule == text)
+
+    (** Review items exclude plain information and evidence that could not be assessed. *)
+    export reviewable rule = match rule
+        Information => false
+        Unassessed => false
+        _ => true
+
+(** Review decisions by stable key. *)
+module Statuses
+    (** The stable key a review decision is stored by; a fresh finding is `new`. *)
+    export key status = match status
+        Fresh => "new"
+        Acknowledged => "acknowledged"
+        Investigating => "investigating"
+        Resolved => "resolved"
+        Suppressed => "suppressed"
+
+    (** The review decision whose key is `text`, or an error when none is. *)
+    export named text = Lists::find ([Fresh, Acknowledged, Investigating, Resolved, Suppressed], \status => key status == text)
+
+(** Observed facts on a record. *)
+module Facts
+    (** One observed fact: a key and its value. *)
+    export fact (key, value) = Fact(factKey = key, factValue = value)
+
+    (** The value of the fact `key`, or an empty string when it was not observed. *)
+    export get (facts, key) = match Lists::find (facts, \item => item.factKey == key)
+        Success item => item.factValue
+        Error _ => ""
+
+    (** Replaces or adds `key`, keeping facts sorted by key. *)
+    export set (facts, key, value) = Lists::sortBy (listAppend (filterList (facts, \item => item.factKey != key)) (fact (key, value)), \(a, b) => a.factKey < b.factKey)
+
+    (** Merge observed facts through the same replacement and ordering rule. *)
+    export include (facts, entries) = foldList (entries, facts, \(held, item) => set (held, item.factKey, item.factValue))
+
+    // [DESIGN-EVIDENCE]: a startup item is its launch definition; the program it names is a fact about it, not the item.
+    (** The file a record describes, which Reveal in Finder shows: a launch definition when one was read, otherwise its path. *)
+    export located record = ui::Pick::either (get (record.facts, "definition") == "", record.path, get (record.facts, "definition"))
+
+    (** A comparable rendering of facts, which are kept sorted by key. *)
+    export text facts = join (mapList (facts, \item => "${item.factKey}=${item.factValue}")) "\n"
+
+    (** Facts ordered by key, so equal observations compare and store equally. *)
+    export sorted facts = Lists::sortBy (facts, \(a, b) => a.factKey < b.factKey)

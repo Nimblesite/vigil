@@ -1,0 +1,6 @@
+// [SECURITY-APPS-VULNERABILITIES-IDENTITY]: original Tailscale controls share identical assertions.
+namespace vigiltests
+
+publisherTailscaleSuite () =
+    test ("reviewed standalone Tailscale publisher binds authority and signed version before its NVD query", \() =>
+        PublisherProof::reviewed ("/fixture/Tailscale.app", "io.tailscale.ipn.macsys", "1.104.4", "W5364U7YZB", "https://tailscale.com/docs/integrations/mdm/mac", "cpe:2.3:a:tailscale:tailscale:1.104.4", "https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:a:tailscale:tailscale&noRejected&resultsPerPage=200&startIndex=0"))

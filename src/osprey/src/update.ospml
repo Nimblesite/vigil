@@ -1,0 +1,227 @@
+// Implements [UI-STORE] and [UI-EVENTS]: the one `update` that changes
+// Vigil's store. Rendering never starts work; only these actions,
+// completions and launch request capabilities.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Messages
+import ui::Pick
+import ui::Requests
+import ui::Runtime
+
+(** Handles pressed buttons. *)
+module Taps
+    request (store, ticket, capability) = Runtime::asking (store, [Requests::ask (ticket, capability)])
+
+    picked : Store -> Result<Evidence, string>
+    picked store = match Codec::held (perform ui::Slices.fetch (Flow::section (Areas::key store.focus.focusArea)))
+        Success section => Lists::find (section.records, \item => item.evidenceId == store.focus.picked)
+        Error _ => Error(message = "No evidence is selected")
+
+    reveal store = match picked store
+        Success record => request (store, "reveal", ui::Reveal(revealPath = Facts::located record))
+        Error _ => Runtime::step store
+
+    refresh (context, store) = Pick::either (store.activity.busy, Runtime::step store, Scanning::start (context, store, []))
+
+    demo (store, action) =
+        current = store.demo
+        match action
+            DemoSave => Runtime::step (store(demo = current(demoSaved = true)))
+            DemoClear => Runtime::step (store(demo = current(demoNote = "", demoSaved = false)))
+            DemoReveal => Runtime::step (store(demo = current(demoRevealed = current.demoRevealed == false)))
+
+    collect (context, store, action) = match action
+        Refresh => refresh (context, store)
+        Stop => Scanning::stop store
+        ChooseFolder => Supplements::chooseFolder store
+        ObserveNetwork => Supplements::observe store
+        CheckPackages => PackageChecks::begin store
+        CheckNpmPackages => NpmScan::begin (context, store)
+        ContinuePackageCve => PackageCve::continueChecks (context, store)
+        CheckApps => AppChecks::begin store
+        DownloadCatalog => Supplements::download store
+        ImportCatalog => Supplements::importCatalog store
+        ExportReport => Supplements::exportReport (context, store)
+        Inspect => Inspection::begin store
+        RevealRecord => reveal store
+        OpenRecord => Inputs::show store
+        OpenSettings => request (store, "settings", ui::OpenSettings(pane = "privacy"))
+        DismissAlert => Runtime::step (Flow::dismiss store)
+
+    decide (context, store, action) = match action
+        Acknowledge => Reviews::decide (context, store, Acknowledged)
+        Investigate => Reviews::decide (context, store, Investigating)
+        Suppress => Reviews::decide (context, store, Suppressed)
+        Reopen => Reviews::decide (context, store, Fresh)
+
+    tool (context, store, action) = match action
+        ChooseFingerprint => Fingerprints::choose store
+        RecordBaseline => Fingerprints::record store
+        ImportModels => Assist::importModels store
+        Ask => Assist::ask (context, store)
+        CancelAsk => Assist::cancel store
+        ImportReport => Imports::choose store
+        OpenWarningAI area record claude => WarningAI::open (store, area, record, claude)
+        BackToSnapshot =>
+            focus = store.focus
+            Runtime::step (store(focus = focus(picked = "")))
+
+    (** Handles a pressed button: collection, review decisions, tools and the design library's demonstrations. *)
+    export tap : (ui::Context, Store, Tap) -> ui::Step<Store>
+    tap (context, store, action) = match action
+        Collecting chosen => collect (context, store, chosen)
+        Deciding chosen => decide (context, store, chosen)
+        Using chosen => tool (context, store, chosen)
+        Demoing chosen => demo (store, chosen)
+
+(** Handles delivered text, choices, switches and splitter widths. *)
+module Inputs
+    page (store, tab) =
+        left = Pick::either (store.route.tab == "assistant" && tab != "assistant", Assist::leave store, Runtime::step store)
+        next = left.stepStore
+        route = next.route
+        query = next.query
+        left(stepStore = next(route = route(tab = tab), query = query(consent = false)))
+
+    (** Opens `chosen`'s evidence page with no record picked and no filter. *)
+    export area (store, chosen) =
+        moved = page (store, "investigation")
+        next = moved.stepStore
+        query = next.query
+        moved(stepStore = next(focus = Focus(focusArea = chosen, picked = ""), query = query(queryText = "", consent = false)))
+
+    // A key names an evidence area or a page; anything else is a view defect, reported and never followed.
+    navigate (store, key) = match Areas::named key
+        Success chosen => area (store, chosen)
+        Error _ => match Lists::any (Sidebar::pages (), \known => known == key)
+            true => page (store, key)
+            false => Runtime::step (Flow::alert (store, "A control asked for a page that does not exist"))
+
+    (** Opens the inspected evidence in its area, narrowed to review items so a flag stays listed ([SECURITY-ATTENTION]). *)
+    export show store =
+        moved = page (store, "investigation")
+        next = moved.stepStore
+        query = next.query
+        moved(stepStore = next(query = query(queryText = "", reviewOnly = true)))
+
+    move (store, action, value) =
+        focus = store.focus
+        query = store.query
+        review = store.review
+        match action
+            Navigate => navigate (store, value)
+            PickRecord => Runtime::step (store(focus = focus(picked = value)))
+            Filter => Runtime::step (store(query = query(queryText = value)))
+            PickFinding => Runtime::step (store(review = review(chosenFinding = value, reviewNote = "")))
+            ReviewNote => Runtime::step (store(review = review(reviewNote = value)))
+            PickSnapshot => Snapshots::open (store, value)
+            // Choosing a flag inspects it beside the overview's list; opening it is a separate action.
+            PickAttention => Runtime::step (store(focus = Attention::focus value))
+
+    set (store, action, value) =
+        demo = store.demo
+        phone = store.phone
+        match action
+            PickModel => Assist::choose (store, value)
+            Bearer => Assist::bearer (store, value)
+            Question => Assist::question (store, value)
+            DemoCoverage => Runtime::step (store(demo = demo(demoCoverage = value)))
+            DemoNote => Runtime::step (store(demo = demo(demoNote = value, demoSaved = false)))
+            PickDemoFinding => Runtime::step (store(demo = demo(demoFinding = value)))
+            PickImported => Runtime::step (store(phone = phone(importPick = value)))
+
+    (** Handles a delivered text or choice: navigation and settings. *)
+    export text : (Store, Input, string) -> ui::Step<Store>
+    text (store, action, value) = match action
+        Moving chosen => move (store, chosen, value)
+        Configuring chosen => set (store, chosen, value)
+
+    (** Handles a turned switch: filters, the assistant and the design library's demonstrations. *)
+    export flag : (Store, Switch, bool) -> ui::Step<Store>
+    flag (store, action, value) =
+        query = store.query
+        demo = store.demo
+        match action
+            Consent => Runtime::step (store(query = query(consent = value)))
+            ReviewOnly => Runtime::step (store(query = query(reviewOnly = value)))
+            ScopeLimits => Runtime::step (store(query = query(scopeOpen = value)))
+            CheckDetailsOpen => Runtime::step (store(query = query(checksOpen = value)))
+            WarningAIOpen => Runtime::step (store(query = query(warningAIOpen = value)))
+            EnableAssistant => Assist::enable (store, value)
+            Approve => Assist::approve (store, value)
+            DemoAlerts => Runtime::step (store(demo = demo(demoAlerts = value)))
+
+    (** Records a splitter's dragged width; the framework has already kept it within the splitter's limits ([UI-COMPONENTS-SPLITTER]). *)
+    export width : (Store, Column, int) -> ui::Step<Store>
+    width (store, column, points) =
+        columns = store.columns
+        match column
+            InspectorColumn => Runtime::step (store(columns = columns(inspectorWidth = points)))
+            SnapshotColumn => Runtime::step (store(columns = columns(snapshotWidth = points)))
+
+(** Handles capability completions. *)
+module Completions
+    saved (store, outcome) = match outcome
+        Error problem => Runtime::step (Flow::alert (store, "Evidence could not be saved: ${problem}"))
+        Success _ => Runtime::step store
+
+    part (parts, index) = listGet parts index ?: ""
+
+    (** Routes a capability's completion by its ticket's first part: scans, the launch chain, snapshots, fingerprints, models, the assistant and imports. Any other ticket is a save, whose failure is shown. *)
+    export receive (context, store, ticket, outcome) =
+        parts = split ticket ":" ?: []
+        match part (parts, 0)
+            "scan" => Collect::stage (context, store, parseInt (part (parts, 1)) ?: 0 - 1, part (parts, 2), outcome)
+            "load" => Launch::loaded (context, store, part (parts, 1), outcome)
+            "snapshot" => Snapshots::opened (store, outcome)
+            "print-choose" => Fingerprints::completed (context, store, "print-choose", outcome)
+            "print" => Fingerprints::completed (context, store, "print", outcome)
+            "models" => Assist::models (store, outcome)
+            "ask" => Assist::answered (store, ticket, outcome)
+            "warning-ai" => WarningAI::completed (store, outcome)
+            "import" => Imports::imported (store, outcome)
+            _ => saved (store, outcome)
+
+(** Vigil's one `update` ([UI-STORE]). *)
+module Update
+    // A value that arrived through a binding of another kind means a view bound the wrong group: reported, never acted on.
+    mismatch store = Runtime::step (Flow::alert (store, "A control delivered a value its binding does not accept"))
+
+    pressed (context, store, action) = match action
+        Press chosen => Taps::tap (context, store, chosen)
+        _ => mismatch store
+
+    typed (store, action, value) = match action
+        Edit chosen => Inputs::text (store, chosen, value)
+        _ => mismatch store
+
+    toggled (store, action, value) = match action
+        Turn chosen => Inputs::flag (store, chosen, value)
+        _ => mismatch store
+
+    sized (store, action, value) = match action
+        Size chosen => Inputs::width (store, chosen, value)
+        _ => mismatch store
+
+    decoded outcome = match outcome
+        Success text => Success(value = Doc::parse text)
+        Error problem => Error(message = problem)
+
+    // [UI-EVENTS-NATIVE-MIGRATION]: unknown input is a refusal, never a successful check.
+    unsupported (store, kind) = Runtime::step (Flow::alert (store, "This screen does not accept ${kind} input."))
+
+    (** Vigil's `update`: every change to the store happens here. *)
+    export update : (ui::Context, Store, ui::Message<Action>) -> ui::Step<Store>
+    update (context, store, message) = Messages::route (message,
+        \action => pressed (context, store, action),
+        \(action, value) => typed (store, action, value),
+        \(action, value) => toggled (store, action, value),
+        \(action, value) => sized (store, action, value),
+        \(ticket, outcome) => Completions::receive (context, store, ticket, decoded outcome),
+        \_ => Runtime::step store,
+        \(_, _) => unsupported (store, "drawing"),
+        \(_, _) => unsupported (store, "lasso"),
+        \_ => unsupported (store, "display-frame"),
+        \(_, _) => unsupported (store, "scene"))

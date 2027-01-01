@@ -1,0 +1,57 @@
+// [AGENT-PRIVACY-CATALOG-FAILURE] An invalid replacement cannot orphan an active request.
+namespace vigiltests
+
+import ui::Doc
+
+module AssistantImportActiveLit
+    export kAsk1700000005 = "ask:1700000005"
+
+(** Real catalog controls retain cancellation authority across unsuccessful replacement attempts. *)
+module AssistantImportActive
+    importing sent =
+        asked = Drive::post (sent, Drive::tap ("assistant", Assisted::revision sent, 1))
+        expect (Drive::tickets asked, "models")
+        expect (Doc::text (Assisted::slice asked, "asking"), AssistantImportActiveLit::kAsk1700000005)
+        asked
+
+    retained (result, previous) =
+        expect (Doc::text (Assisted::slice result, "asking"), AssistantImportActiveLit::kAsk1700000005)
+        expect (Doc::text (Assisted::slice result, "chosen"), Assisted::configId)
+        shown = match Drive::node (result, "assistant")
+            JsonNull => previous
+            _ => result
+        expect (Doc::text (Drive::at (shown, "assistant", [3, 3, 1]), "label"), "Cancel")
+        expect (Drive::tickets result, "")
+        revision = Snap::revision (Session(snapEnvelope = result, snapHeld = []), "assistant")
+        cancelled = Drive::post (result, Drive::tap ("assistant", revision, 7))
+        expect (Drive::tickets cancelled, "cancel")
+        expect (Doc::text (Assisted::request cancelled, "target"), AssistantImportActiveLit::kAsk1700000005)
+        late = Drive::deliver (cancelled, Drive::completed (AssistantImportActiveLit::kAsk1700000005, TestLit::kStatus200), \key => Assisted::held ("", Assisted::reply (), key))
+        expect (Doc::text (Assisted::slice late, "reply"), "")
+        expect (Drive::tickets late, "")
+
+    (** Failed file access and malformed catalogs retain the existing request and its usable Cancel control. *)
+    export rejected () =
+        sent = Assisted::sent (Assisted::ready ())
+        asked = importing sent
+        failed = Drive::post (asked, Drive::failed ("models", "Synthetic catalog read denied"))
+        expect (contains (Assisted::failure failed) "Synthetic catalog read denied", true)
+        retained (failed, sent)
+        invalid = Drive::deliver (asked, Drive::completed ("models", "{\"cancelled\":false}"), \key => Assisted::held ("not JSON", "", key))
+        expect (Assisted::failure invalid != "", true)
+        retained (invalid, sent)
+
+    (** Cancelling the picker preserves the request, while an accepted replacement cancels the old request. *)
+    export controls () =
+        sent = Assisted::sent (Assisted::ready ())
+        asked = importing sent
+        retained (Drive::post (asked, Drive::completed ("models", "{\"cancelled\":true}")), sent)
+        replaced = Drive::deliver (asked, Drive::completed ("models", "{\"cancelled\":false}"), \key => Assisted::held (Assisted::catalog (), "", key))
+        expect (Drive::tickets replaced, "cancel")
+        expect (Doc::text (Assisted::request replaced, "target"), AssistantImportActiveLit::kAsk1700000005)
+        expect (Doc::text (Assisted::slice replaced, "asking"), "")
+        expect (Doc::flag (Assisted::slice replaced, "approved"), false)
+
+assistantImportActiveSuite () =
+    test ("a failed replacement model catalog keeps the active AI request cancellable", \() => AssistantImportActive::rejected ())
+    test ("cancelled catalog pickers preserve and accepted replacements cancel the active AI request", \() => AssistantImportActive::controls ())

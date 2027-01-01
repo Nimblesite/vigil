@@ -1,0 +1,56 @@
+// [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]: validate constraints before interpreting them.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+
+(** NVD configuration shape; optional means absent, never wrongly typed. *)
+module NvdSchema
+    optional (doc, key, kind) = Doc::has (doc, key) == false || Shapes::kind (Doc::field (doc, key)) == kind
+
+    operation (doc, required) = match Doc::has (doc, "operator")
+        false => required == false
+        true => Shapes::text (doc, "operator") && (Doc::text (doc, "operator") == "AND" || Doc::text (doc, "operator") == "OR")
+
+    bound (doc, key) = optional (doc, key, "string") && (Doc::has (doc, key) == false || (trim (Doc::text (doc, key)) != "" && byteLength (Doc::text (doc, key)) <= 128))
+
+    bounds doc = Lists::all (["versionStartIncluding", "versionStartExcluding", "versionEndIncluding", "versionEndExcluding"], \key => bound (doc, key)) && (Doc::has (doc, "versionStartIncluding") && Doc::has (doc, "versionStartExcluding")) == false && (Doc::has (doc, "versionEndIncluding") && Doc::has (doc, "versionEndExcluding")) == false
+
+    entry doc = Shapes::text (doc, "criteria") && startsWith (Doc::text (doc, "criteria")) "cpe:2.3:" && byteLength (Doc::text (doc, "criteria")) <= 2048 && Shapes::kind (Doc::field (doc, "vulnerable")) == "bool" && bounds doc
+
+    node doc = operation (doc, true) && optional (doc, "negate", "bool") && Doc::has (doc, "children") == false && Shapes::array (doc, "cpeMatch") && length (Doc::items (Doc::field (doc, "cpeMatch"))) > 0 && length (Doc::items (Doc::field (doc, "cpeMatch"))) <= 512 && Lists::all (Doc::items (Doc::field (doc, "cpeMatch")), entry)
+
+    configuration doc = operation (doc, false) && optional (doc, "negate", "bool") && Shapes::array (doc, "nodes") && length (Doc::items (Doc::field (doc, "nodes"))) > 0 && length (Doc::items (Doc::field (doc, "nodes"))) <= 512 && Lists::all (Doc::items (Doc::field (doc, "nodes")), node)
+
+    export kConfigs = "configurations"
+
+    (** Validate configuration structure separately from the CVE record identifier. *)
+    export configured doc = Doc::has (doc, kConfigs) == false || (Shapes::array (doc, kConfigs) && length (Doc::items (Doc::field (doc, kConfigs))) <= 512 && Lists::all (Doc::items (Doc::field (doc, kConfigs)), configuration))
+
+    (** Missing/unanalysed applicability is a valid record but an unknown assessment. *)
+    export record doc = VendorCurl::cve (Doc::text (doc, "id")) && optional (doc, "vulnStatus", "string") && configured doc
+
+(** Evaluate source logic without inventing an environment or losing branch provenance. *)
+module NvdLogic
+    node (item, subject, context) =
+        proofs = mapList (Doc::items (Doc::field (item, "cpeMatch")), \entry => CpeMatching::proof (entry, subject, context))
+        CpeTruths::negate (CpeTruths::aggregate (proofs, Doc::text (item, "operator") == "AND"), Doc::flag (item, "negate"))
+
+    configuration (item, subject, context) =
+        proofs = mapList (Doc::items (Doc::field (item, "nodes")), \entry => node (entry, subject, context))
+        CpeTruths::negate (CpeTruths::aggregate (proofs, Doc::text (item, "operator") == "AND"), Doc::flag (item, "negate"))
+
+    (** Only a proven satisfied branch containing the target can establish applicability. *)
+    export classify (cve, subject, context) = match NvdSchema::configured cve && length (Doc::items (Doc::field (cve, NvdSchema::kConfigs))) > 0
+        false => CpeUnknown
+        true => match Doc::text (cve, "vulnStatus") == "Rejected"
+            true => CpeFalse
+            false => CpeTruths::any (mapList (Doc::items (Doc::field (cve, NvdSchema::kConfigs)), \item => (configuration (item, subject, context)).proofTrue))
+
+    collected (result, cve, subject, context) = match classify (cve, subject, context)
+        CpeTrue => result(assessmentMatches = listAppend result.assessmentMatches cve)
+        CpeFalse => result
+        CpeUnknown => result(assessmentUnknowns = listAppend result.assessmentUnknowns "${Doc::text (cve, "id")}: prerequisite presence, CPE attributes or version applicability is not established")
+
+    (** Confirmed matches survive beside independently recorded unknown candidates. *)
+    export assess (doc, subject, context) = foldList (Doc::items (Doc::field (doc, "vulnerabilities")), NvdAssessment(assessmentMatches = [], assessmentUnknowns = []), \(result, item) => collected (result, Doc::field (item, "cve"), subject, context))

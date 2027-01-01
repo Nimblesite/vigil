@@ -1,0 +1,131 @@
+// [SECURITY-COVERAGE-HONESTY]: missing detection never becomes a clean bill.
+namespace vigiltests
+
+import ui::Doc
+import ui::Pick
+import vigil::Codec
+import vigil::Findings
+
+module SafetyLit
+    export kDoesNotEstablish = "does not establish safety"
+    export kHiddenInventory = "hidden-inventory"
+    export kPreviousProcessWarning = "previous-process-warning"
+    export kUnimplementedSecret = "unimplemented-secret"
+    export kVisibleObservation = "visible-observation"
+
+(** Fixtures and workflow assertions for honest feature availability and retained warnings. *)
+module Safety
+    (** An unchanged region keeps its original node; no patch is a successful reuse. *)
+    export renderedPage (before, opened) =
+        patch = Drive::node (opened, TestLit::kInvestigation)
+        Doc::write (Pick::either (Doc::text (patch, "kind") == "", Drive::node (before, TestLit::kInvestigation), patch))
+
+    (** Host slices containing a saved process finding and its evidence. *)
+    export saved key = match key == "saved/findings"
+        true => Doc::write (Codec::findings [Findings::create (vigil::Processes, Flags::record (SafetyLit::kPreviousProcessWarning, vigil::SignatureReview), 1700000000)])
+        false => known key
+
+    (** A historical process warning retained while its source screen is unavailable. *)
+    export known key = match key == "section/processes"
+        true => Codec::sectionText (Flags::section (vigil::Processes, vigil::Partial, [Flags::record (SafetyLit::kPreviousProcessWarning, vigil::SignatureReview)]))
+        false => ""
+
+    (** A report mixing hidden inventories with a visible startup warning. *)
+    export report () =
+        hidden = mapList ([vigil::Processes, vigil::Files, vigil::Network, vigil::Permissions], \area => Flags::section (area, vigil::Available, [Flags::record (SafetyLit::kUnimplementedSecret, vigil::Information)]))
+        Doc::write (Codec::report (10, listAppend hidden (Flags::section (vigil::Startup, vigil::Partial, [Flags::record (SafetyLit::kVisibleObservation, vigil::HiddenStartup)]))))
+
+    (** Navigate to a hidden legacy route and assert that its entire inventory is unavailable. *)
+    export hidden (first, key) =
+        opened = Drive::post (first, Drive::chose ("sidebar", 1, 0, key))
+        page = renderedPage (first, opened)
+        expect (contains page "Choose a check", true)
+        expect (contains page "not implemented", false)
+        expect (contains page "Select a check from the sidebar: Apps, Startup, macOS settings.", true)
+        expect (contains page "Only items to review", false)
+        expect (contains page "Export evidence", false)
+        expect (contains (Doc::write (Drive::node (opened, "inventory"))) "Collection has not completed", false)
+
+    (** Navigate to a retained observation screen and verify its safety limits and guide link. *)
+    export observed (first, key, limitation) =
+        opened = Drive::post (first, Drive::chose ("sidebar", 1, 0, key))
+        page = renderedPage (first, opened)
+        expect (contains page limitation, true)
+        expect (contains page SafetyLit::kDoesNotEstablish, true)
+        expect (contains page "coverage.md", true)
+
+safetySuite () =
+    test ("unfinished security screens are hidden and cannot expose reassuring inventories through navigation", \() =>
+        first = Drive::started "macos"
+        sidebar = Doc::write (Drive::node (first, "sidebar"))
+        expect (contains sidebar "Packages", false)
+        expect (contains sidebar "Apps", true)
+        expect (contains sidebar "Permissions", false)
+        expect (contains sidebar "Advisories", false)
+        expect (contains sidebar "Processes", false)
+        Safety::hidden (first, "processes")
+        Safety::hidden (first, "files")
+        Safety::hidden (first, "network")
+        Safety::hidden (first, "permissions")
+        Safety::observed (first, "apps", "Checks required")
+        Safety::hidden (first, "packages")
+        Safety::hidden (first, "advisories")
+        overview = Doc::write (Drive::node (first, "attention"))
+        expect (contains overview "Security checks", true)
+        expect (contains overview "Trusted multi-source package checking is not implemented", false)
+        expect (contains overview "checkmark.shield", false)
+        expect (contains overview "Clarity is protection", false)
+        expect (contains overview "full coverage", false))
+    test ("working observations state their detection limits before the results", \() =>
+        first = Drive::started "macos"
+        checked = Walk::finished ()
+        // The app's implemented scope must describe checks without promising universal coverage.
+        expect (AppRun::shows (checked, TestLit::kInvestigation, "reviewed product identities"), true)
+        expect (AppRun::shows (checked, TestLit::kInvestigation, SafetyLit::kDoesNotEstablish), true)
+        Safety::observed (first, "startup", "hidden-path rule")
+        Safety::observed (first, "protection", "disabled protections")
+        expect (contains (Doc::write (Drive::node (first, "sidebar"))) "Network", false))
+
+    test ("saved reports cannot restore hidden features on iPhone or in history", \() =>
+        report = Safety::report ()
+        phone = Reported::chosen (Reported::asked (), report)
+        shown = Doc::write (Drive::node (phone, "phone"))
+        expect (contains shown SafetyLit::kUnimplementedSecret, false)
+        expect (contains shown SafetyLit::kVisibleObservation, true)
+        expect (contains shown "Startup item in a hidden path", true)
+        expect (contains shown "Imported evidence is historical and unverified", true)
+        history = Archived::read (Archived::picked (Archived::listed (Archived::listing (Archived::mixed ()))), TestLit::kFoundTrue, report)
+        saved = Doc::write (Drive::node (history, "history"))
+        expect (contains saved SafetyLit::kUnimplementedSecret, false)
+        expect (contains saved SafetyLit::kVisibleObservation, true)
+        expect (contains saved "Startup item in a hidden path", true)
+        expect (contains saved SafetyLit::kDoesNotEstablish, true))
+
+    test ("hiding an unfinished feature preserves previously reported warnings in Overview", \() =>
+        first = Drive::open (Drive::launch ("macos", 0, "[]"), Safety::known)
+        expect (contains (Doc::write (Drive::node (first, "sidebar"))) "Processes", false)
+        expect (contains (Doc::write (Drive::node (first, "attention"))) SafetyLit::kPreviousProcessWarning, true)
+        rows = Doc::number (Shown::part (Doc::field (Drive::at (first, "attention", [2]), "pane"), 1), "event")
+        picked = Drive::deliver (first, Drive::chose ("attention", Drive::revision (first, "attention"), rows, "processes|previous-process-warning"), Safety::known)
+        overview = Doc::write (Drive::node (picked, "attention"))
+        expect (contains overview SafetyLit::kPreviousProcessWarning, true)
+        expect (contains overview "Signature did not validate", true)
+        expect (contains overview "Open in Processes", false)
+        expect (Doc::text (Drive::route picked, "tab"), "attention"))
+
+    test ("hidden feature warnings remain reviewable and survive history and iPhone imports", \() =>
+        first = Drive::open (Drive::launch ("macos", 0, "[]"), Safety::saved)
+        loaded = Drive::deliver (first, Drive::completed (TestLit::kLoadFindings, TestLit::kFoundTrue), Safety::saved)
+        expect (contains (Doc::write (Drive::node (loaded, "review"))) SafetyLit::kPreviousProcessWarning, true)
+        report = Doc::write (Codec::report (10, [Flags::section (vigil::Processes, vigil::Partial, [Flags::record (SafetyLit::kPreviousProcessWarning, vigil::SignatureReview), Flags::record (SafetyLit::kHiddenInventory, vigil::Information)])]))
+        phone = Reported::chosen (Reported::asked (), report)
+        imported = Doc::write (Drive::node (phone, "phone"))
+        expect (contains imported SafetyLit::kPreviousProcessWarning, true)
+        expect (contains imported "Signature did not validate", true)
+        expect (contains imported SafetyLit::kHiddenInventory, false)
+        expect (contains imported "unverified", true)
+        history = Archived::read (Archived::picked (Archived::listed (Archived::listing (Archived::mixed ()))), TestLit::kFoundTrue, report)
+        saved = Doc::write (Drive::node (history, "history"))
+        expect (contains saved SafetyLit::kPreviousProcessWarning, true)
+        expect (contains saved SafetyLit::kHiddenInventory, false)
+        expect (contains saved "Previously reported warnings only", true))

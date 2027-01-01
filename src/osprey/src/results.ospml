@@ -1,0 +1,78 @@
+// Implements [UI-EFFECTS]: decoders for the mechanical results the host
+// returns. They carry raw metadata only; Vigil decides what each means.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+type Entry =
+    entryName : string
+    entryPath : string
+    directory : bool
+    link : bool
+    hiddenEntry : bool
+
+type Listing =
+    listedPath : string
+    listedError : string
+    missing : bool
+    truncated : bool
+    entries : List<Entry>
+
+type Read =
+    readPath : string
+    readError : string
+    content : Json
+    suffixed : List<string>
+
+type Ran =
+    exitStatus : int
+    stdout : string
+    stderr : string
+
+(** Decodes the mechanical results the host returns. They carry raw metadata only; Vigil decides what each means ([UI-EFFECTS]). *)
+module Results
+    entry doc = Entry(entryName = Doc::text (doc, "name"), entryPath = Doc::text (doc, "path"), directory = Doc::flag (doc, "directory"), link = Doc::flag (doc, "link"), hiddenEntry = Doc::flag (doc, "hidden"))
+
+    listing doc = Listing(listedPath = Doc::text (doc, "path"), listedError = Doc::text (doc, "error"), missing = Doc::flag (doc, "missing"), truncated = Doc::flag (doc, "truncated"), entries = Lists::sortBy (mapList (Doc::items (Doc::field (doc, "entries")), \item => entry item), \(a, b) => a.entryPath < b.entryPath))
+
+    (** `ListDirectories`: one listing per requested path, entries sorted by path. *)
+    export listings text = mapList (Doc::items (Doc::field (Doc::parse text, "paths")), \item => listing item)
+
+    read doc = Read(readPath = Doc::text (doc, "path"), readError = Doc::text (doc, "error"), content = Doc::field (doc, "values"), suffixed = Doc::texts (doc, "suffixed"))
+
+    text doc = Read(readPath = Doc::text (doc, "path"), readError = Doc::text (doc, "error"), content = Doc::field (doc, "text"), suffixed = [])
+
+    (** `ReadPropertyLists`: selected keys of each property list, as JSON. *)
+    export plists source = mapList (Doc::items (Doc::field (Doc::parse source, "files")), \item => read item)
+
+    (** `ReadTexts`: each file's UTF-8 text. *)
+    export texts source = mapList (Doc::items (Doc::field (Doc::parse source, "files")), \item => text item)
+
+    (** A command's exit status and streams; `output` is its standard output, which the host may hold as a slice. *)
+    // [UI-EFFECTS-COMMAND-RECEIPTS]: defaults are not evidence of command success.
+    export ran (result, output) = match Shapes::number (result, "status") && Shapes::text (result, "stderr")
+        false => Error(message = "Malformed command receipt: expected integer status and text stderr. No command success established.")
+        true => Success(value = Ran(exitStatus = Doc::number (result, "status"), stdout = output, stderr = Doc::text (result, "stderr")))
+
+    (** A command's output, or the visible reason it failed. *)
+    export succeeded (executable, receipt) = match receipt
+        Error problem => Error(message = "${Paths::name executable}: ${problem}")
+        Success run => match run.exitStatus == 0
+            true => Success(value = run.stdout)
+            false => Error(message = "${Paths::name executable} exited ${run.exitStatus}: ${take (Pick::either (trim run.stderr == "", run.stdout, run.stderr)) 500}")
+
+    (** No automatic retry: the person decides whether to try again. *)
+    export http status = "Service returned HTTP ${status}. No automatic retry; check connectivity, authentication and service status."
+
+    (** [SECURITY-EVIDENCE-STORED-RECOVERY] Require an explicit presence result; unknown never means absent. *)
+    export found result = match Doc::field (result, "found")
+        JsonBool present => Success(value = present)
+        _ => Error(message = "The read did not confirm whether the saved file exists. Keep the saved data and try opening it again")
+
+    (** The path the person chose, or an empty string. *)
+    export chosen result = Doc::text (result, "path")
+
+    (** True when the person cancelled the host's file dialog. *)
+    export cancelled result = Doc::flag (result, "cancelled")

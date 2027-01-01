@@ -1,0 +1,35 @@
+// [SECURITY-COLLECTORS-COMPLETIONS]: unsolicited results cannot clear warnings.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Codec
+import vigil::Facts
+import vigil::Findings
+
+(** Host fixtures for an unsolicited completion beside a saved vulnerability warning. *)
+module Unsolicited
+    (** A synthetic saved warning, not a live package assessment. *)
+    export record () = vigil::Evidence(evidenceId = "/opt/homebrew/Cellar/curl/8.3.0", heading = "curl", summary = "Previously reported vulnerability fixture", path = "/opt/homebrew/Cellar/curl/8.3.0", source = "Saved test observation", observed = 1700000000, facts = [Facts::fact ("version", "8.3.0"), Facts::fact ("tap", "homebrew/core"), Facts::fact ("package.check", "affected")], rule = vigil::PackageVulnerability)
+
+    (** Fixture host slices include a saved warning and an unsolicited empty report. *)
+    export held key = match key
+        "section/packages" => Codec::sectionText (vigil::Section(area = vigil::Packages, coverage = vigil::Partial, reason = "Previously reported warning", records = [record ()], collected = 1700000000))
+        "saved/findings" => Doc::write (Codec::findings [Findings::create (vigil::Packages, record (), 1700000000)])
+        "work/run" => "{\"findings\":[],\"checked\":1,\"complete\":true,\"skipped_formulae\":[],\"outdated_without_sbom\":[],\"unscanned_formulae\":{}}"
+        _ => ""
+
+unsolicitedSuite () =
+    test ("an unsolicited same-generation package result cannot clear a saved warning without an approved request", \() =>
+        first = Drive::open (Drive::launch ("macos", 0, "[]"), Unsolicited::held)
+        loaded = Drive::deliver (first, Drive::completed ("load:findings", "{\"found\":true}"), Unsolicited::held)
+        before = Doc::field (Drive::store loaded, "review")
+        expect (contains (Doc::write before) "package-vulnerability", true)
+        expect (contains (Doc::write before) "resolved", false)
+        expect (Doc::flag (Doc::field (Drive::store loaded, "query"), "consent"), false)
+        expect (Drive::tickets loaded, "load:baselines")
+        after = Drive::deliver (loaded, Drive::completed ("scan:0:package-check", "{\"status\":0,\"stderr\":\"\"}"), Unsolicited::held)
+        expect (Doc::write (Doc::field (Drive::store after, "review")), Doc::write before)
+        expect (contains (Doc::write (Doc::field (Drive::store after, "review"))) "resolved", false)
+        expect (Drive::tickets after, "")
+        expect (contains (Doc::write (Doc::field (after, "slices"))) "section/packages", false)
+        expect (Doc::flag (Doc::field (Drive::store after, "query"), "consent"), false))

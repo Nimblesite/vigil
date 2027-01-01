@@ -1,0 +1,70 @@
+// Generated models from docs/models.td. [SECURITY-APPS-VULNERABILITIES-IDENTITY]
+namespace vigil
+
+type PublisherAuthority =
+    ApplePublisher
+    DeveloperPublisher
+        publisherTeam : string
+type PublisherBinding =
+    publisherBundle : string
+    publisherAuthority : PublisherAuthority
+    publisherSource : string
+
+import ui::Lists
+
+(** Authenticate reviewed publishers and the exact signed metadata before NVD. *)
+module Publishers
+    browserSource = "https://github.com/apple/password-manager-resources/blob/main/quirks/web-browser-extension-distribution-information.json"
+
+    appleSource = "https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/RequirementLang/RequirementLang.html"
+
+    browser (bundle, team) = PublisherBinding(publisherBundle = bundle, publisherAuthority = DeveloperPublisher(publisherTeam = team), publisherSource = browserSource)
+
+    // Apple registry blob 5e3a0ce184fe19e198cdb5dfaad45396e2b83483. Other reviewed CPEs remain in Identities.
+    browsers () = [browser ("org.mozilla.firefox", "43AQ936H96"), browser ("com.google.Chrome", "EQHXZ8M8AV"), browser ("com.microsoft.edgemac", "UBF8T346G9"), browser ("com.operasoftware.Opera", "A2P9LX4JPN")]
+
+    // Official Tailscale 1.104.4 and Microsoft VS Code 1.144.0 artifacts passed strict requirements; receipts in docs/research.md.
+    reviewed () = listConcat (browsers ()) [
+        PublisherBinding(publisherBundle = "io.tailscale.ipn.macsys", publisherAuthority = DeveloperPublisher(publisherTeam = "W5364U7YZB"), publisherSource = "https://tailscale.com/docs/integrations/mdm/mac"),
+        PublisherBinding(publisherBundle = "com.microsoft.VSCode", publisherAuthority = DeveloperPublisher(publisherTeam = "UBF8T346G9"), publisherSource = "https://code.visualstudio.com/docs/setup/mac"),
+    ]
+
+    (** A reviewed publisher binding; missing pins cannot authorize a vulnerability query. *)
+    export lookup : Evidence -> Result<PublisherBinding, string>
+    lookup record = match Identities::lookup (Facts::get (record.facts, "bundle"))
+        Error problem => Error(message = problem)
+        Success identity => match identity.identityVendor == "apple"
+            true => Success(value = PublisherBinding(publisherBundle = identity.identityBundle, publisherAuthority = ApplePublisher, publisherSource = appleSource))
+            false => Lists::find (reviewed (), \pin => pin.publisherBundle == identity.identityBundle)
+
+    anchor authority = match authority
+        ApplePublisher => "anchor apple"
+        DeveloperPublisher team => "anchor apple generic and certificate leaf[subject.OU] = \"${team}\""
+
+    (** The inline requirement binds authority, signing identifier, bundle and canonical observed version. *)
+    export requirement : (Evidence, PublisherBinding) -> string
+    requirement (record, pin) = "=${anchor pin.publisherAuthority} and identifier \"${pin.publisherBundle}\" and info[CFBundleIdentifier] = \"${pin.publisherBundle}\" and info[CFBundleShortVersionString] = \"${Facts::get (record.facts, "version")}\""
+
+    arguments (record, pin) = ["--verify", "--deep", "--strict", "--test-requirement", requirement (record, pin), "--", record.path]
+
+    (** A bounded local verification; the inline-source prefix and end-of-options marker are required. *)
+    export request : (Evidence, PublisherBinding) -> ui::Capability
+    request (record, pin) = ui::Run(executable = Signing::tool, arguments = arguments (record, pin), timeout = 60000, outputLimit = 8000000, plist = false, runSlice = "work/run")
+
+    (** Preserve the exact subject, requirement, reviewed source, status and time for inspection. *)
+    export receipt : (Evidence, PublisherBinding, string, string, int) -> Evidence
+    receipt (record, pin, result, status, now) =
+        entries = [Facts::fact ("app.publisher.result", result), Facts::fact ("app.publisher.exit", status), Facts::fact ("app.publisher.completed", toString now), Facts::fact ("app.publisher.source", pin.publisherSource), Facts::fact ("app.publisher.path", record.path), Facts::fact ("app.publisher.bundle", pin.publisherBundle), Facts::fact ("app.publisher.version", Facts::get (record.facts, "version")), Facts::fact ("app.publisher.requirement", requirement (record, pin)), Facts::fact ("app.publisher.command", "${Signing::tool} ${join (arguments (record, pin)) " "}")]
+        record(facts = foldList (entries, record.facts, \(facts, item) => Facts::set (facts, item.factKey, item.factValue)))
+
+    (** Identity failure does not invalidate a previously verified generic signature or clear earlier warnings. *)
+    export unverified : (Evidence, string, int) -> Evidence
+    unverified (record, problem, now) =
+        settled = Verdicts::settled (record, "identity-unverified", now)
+        settled(facts = Facts::set (settled.facts, "app.problem", problem), summary = "${settled.summary} ${problem} Retry after updating the app from its publisher and refreshing its inventory; earlier warnings remain unresolved.")
+
+    (** A failed attempted authentication retains its exact command and authority without inventing a status. *)
+    export failed : (Evidence, string, string, int) -> Evidence
+    failed (record, problem, status, now) = match lookup record
+        Error _ => unverified (record, problem, now)
+        Success pin => unverified (receipt (record, pin, "unverified", status, now), problem, now)

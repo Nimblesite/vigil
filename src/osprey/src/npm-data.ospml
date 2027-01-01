@@ -1,0 +1,69 @@
+// [SECURITY-MACHINE-CVE-TOOLS-DELIVERY]: executed OSV output is reconciled with current files.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** Bounded scanner reports contain claims, not an inventory-wide safety verdict. *)
+module NpmData
+    (** Accept only an absolute installed npm root without traversal components. *)
+    export root path = startsWith path "/" && Paths::name path == "node_modules" && safe path
+    safe path = byteLength path <= 4096 && Lists::all (split path "/" ?: [], \part => part != "." && part != "..") && Lists::all (["\n", "\r", "\t", "//"], \part => contains path part == false)
+    path (folder, location) = startsWith location "${folder}/" && Paths::name location == "package.json" && safe location
+    named (affected, name) = Doc::text (Doc::field (affected, "package"), "name") == name && Doc::text (Doc::field (affected, "package"), "ecosystem") == "npm"
+    aliases item = Shapes::kind (Doc::field (item, "aliases")) == "null" || (PackageData::strings (item, "aliases") && Lists::all (Doc::texts (item, "aliases"), PackageData::identifier))
+    advisory (item, name) = Shapes::text (item, "id") && PackageData::identifier (Doc::text (item, "id")) && aliases item && Shapes::array (item, "affected") && Lists::any (Doc::items (Doc::field (item, "affected")), \value => named (value, name)) && (Shapes::kind (Doc::field (item, "withdrawn")) == "null" || Shapes::text (item, "withdrawn"))
+    reportPackage item = Doc::field (item, "package")
+    kVulns = "vulnerabilities"
+    vulnerabilities item = Doc::items (Doc::field (item, kVulns))
+    package item = Shapes::texts (reportPackage item, ["name", "version"]) && Doc::text (reportPackage item, "name") != "" && Doc::text (reportPackage item, "version") != "" && Doc::text (reportPackage item, "ecosystem") == "npm" && (Shapes::kind (Doc::field (item, kVulns)) == "null" || Shapes::array (item, kVulns)) && Lists::all (vulnerabilities item, \value => advisory (value, Doc::text (reportPackage item, "name"))) && Lists::distinct (mapList (vulnerabilities item, \value => Doc::text (value, "id")))
+    group (item, folder) = Shapes::text (Doc::field (item, "source"), "path") && path (folder, location item) && Shapes::array (item, "packages") && length (Doc::items (Doc::field (item, "packages"))) == 1 && Lists::all (Doc::items (Doc::field (item, "packages")), package)
+    (** Exact metadata path reported by the scanner, validated before use. *)
+    export location item = Doc::text (Doc::field (item, "source"), "path")
+    (** Source groups in a report, whose shape is checked by read. *)
+    export groups doc = Doc::items (Doc::field (doc, "results"))
+
+    (** Empty/ignored extraction, wrong ecosystem and paths outside the chosen root are failures. *)
+    export read (text, folder) = match byteLength text <= 8000000
+        false => Error(message = "OSV report exceeds 8 MB; choose a smaller installed node_modules folder and scan again")
+        true => match jsonDecode text
+            Error _ => Error(message = "OSV returned invalid JSON; reinstall the pinned scanner and scan again")
+            Success doc => Pick::either (Shapes::array (doc, "results") && length (groups doc) > 0 && length (groups doc) <= 2000 && Lists::all (groups doc, \item => group (item, folder)) && Lists::distinct (mapList (groups doc, location)), Success(value = doc), Error(message = "OSV returned no usable installed package sources or invalid report evidence; select an installed node_modules folder and scan again"))
+
+    fixed (item, name) = Lists::flatten (mapList (filterList (Doc::items (Doc::field (item, "affected")), \entry => named (entry, name)), \entry => Lists::flatten (mapList (Doc::items (Doc::field (entry, "ranges")), \range => filterList (mapList (Doc::items (Doc::field (range, "events")), \event => Doc::text (event, "fixed")), \version => version != "")))))
+    normalized (item, name) = JsonObject [Doc::str ("id", Doc::text (item, "id")), Doc::str ("summary", Doc::text (item, "summary")), Doc::str ("severity", Doc::text (Doc::field (item, "database_specific"), "severity")), JsonMember "aliases" (JsonArray (mapList (Doc::texts (item, "aliases"), \id => JsonString id))), JsonMember "fixed_versions" (JsonArray (mapList (fixed (item, name), \version => JsonString version)))]
+
+    record (item, hash, now) =
+        package = listGet (Doc::items (Doc::field (item, "packages"))) 0 ?: JsonNull
+        name = Doc::text (reportPackage package, "name")
+        version = Doc::text (reportPackage package, "version")
+        active = filterList (vulnerabilities package, \value => Shapes::kind (Doc::field (value, "withdrawn")) == "null")
+        facts = [Facts::fact ("version", version), Facts::fact ("version.observedAt", toString now), Facts::fact ("package.check", "unchecked"), Facts::fact ("npm.result", "pending-local-verification"), Facts::fact ("npm.scanner.sha256", hash), Facts::fact ("npm.scanner.version", "2.7.1"), Facts::fact ("npm.advisories", Doc::write (JsonArray (mapList (active, \value => normalized (value, name))))), Facts::fact ("check.package.database", "OSV npm offline database"), Facts::fact ("package.checkedAt", toString now)]
+        Evidence(evidenceId = "npm:${location item}", heading = name, summary = "Installed ${version}; OSV output awaiting local metadata verification.", path = location item, source = "OSV-Scanner 2.7.1 / local package.json", observed = now, facts = facts, rule = PackageCheckIncomplete)
+
+    (** Claims stay pending until a matching fresh local read and database fingerprint complete. *)
+    export records (doc, hash, now) = mapList (groups doc, \item => record (item, hash, now))
+
+    local (record, files, now) = match Lists::find (files, \file => file.readPath == record.path)
+        Error _ => false
+        Success file =>
+            value = Doc::parse (jsonText file.content ?: "")
+            file.readError == "" && ObservationAge::current (record, now) && Doc::text (value, "name") == record.heading && Doc::text (value, "version") == Facts::get (record.facts, "version")
+
+    verified (record, now) =
+        advisories = Doc::items (Doc::parse (Facts::get (record.facts, "npm.advisories")))
+        facts = Facts::set (record.facts, "npm.result", Pick::either (length advisories > 0, "reported-match", "no-reported-match"))
+        pending = record(facts = facts, observed = now)
+        match advisories
+            [] => pending(summary = "Installed ${Facts::get (facts, "version")}; this OSV database reports no match. No other-source or device safety verdict is established.")
+            _ => PackageData::reported (pending, advisories, "OSV-Scanner")
+
+    checked (record, files, now) = match local (record, files, now)
+        true => verified (record, now)
+        false => record(summary = "Installed metadata changed, expired or could not be read; resolve access and scan again. The scanner claim cannot establish the current installed version.", facts = Facts::set (record.facts, "npm.result", "local-verification-failed"))
+
+    (** Preserve unrelated evidence; a single scanner never resolves earlier package warnings. *)
+    export section (records, files, folder, previous, now) =
+        kept = filterList (previous.records, \record => startsWith record.evidenceId "npm:${folder}/" == false)
+        Section(area = Packages, coverage = Partial, reason = "OSV npm database matched locally against installed metadata in ${folder}. Database content is fingerprinted; publication freshness and runtime exploitability are not established. Update the owning tool, then scan the same folder again.", records = listConcat kept (mapList (records, \record => checked (record, files, now))), collected = now)

@@ -1,0 +1,231 @@
+// Implements [SECURITY-COLLECTORS-ADVISORIES], [SECURITY-COVERAGE-NEXT],
+// [SECURITY-PRIVACY], [AGENT-CHOICE] and [DESIGN-SYSTEM]: the explicit
+// collection steps outside a snapshot (the CISA catalog downloaded or
+// imported, a folder chosen, a record revealed), the cached catalog kept
+// stale, a restored snapshot marked stale, the assistant's model choice, the
+// design library's demonstrations and a value that reaches the wrong binding.
+// Driven through the real start/dispatch path; nothing here touches a device.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Acts
+import vigil::Catalog
+import vigil::Codec
+import vigil::Facts
+import vigil::Rules
+import vigil::Update
+
+module SupplementsLit
+    export kInvalidCatalog = "Invalid advisory catalog count or identities"
+    export kUsersTestProjects = "/Users/test/Projects"
+    export kCollectionFinished = "Collection finished"
+    export kImportKevCatalog = "Import KEV catalog"
+
+(** A CISA KEV-format catalog as the feed or an imported file holds it. *)
+module Advisory
+    (** One catalog entry for `cve`. *)
+    export entry cve = "{\"cveID\":\"${cve}\",\"vendorProject\":\"Example\",\"product\":\"Thing\",\"vulnerabilityName\":\"Example flaw\",\"shortDescription\":\"A flaw.\",\"requiredAction\":\"Apply updates.\",\"dateAdded\":\"2026-10-20\"}"
+
+    (** A catalog claiming `count` entries and holding `entries`. *)
+    export catalog (count, entries) = "{\"catalogVersion\":\"2026.10.25\",\"dateReleased\":\"2026-10-25T00:00:00.0000Z\",\"count\":${count},\"vulnerabilities\":[${join entries ","}]}"
+
+    (** A valid one-entry catalog. *)
+    export valid () = catalog (1, [entry TestLit::kCve20260001])
+
+    (** Why a catalog was refused, or "" when it was accepted. *)
+    export problem found = match found
+        Success _ => ""
+        Error reason => reason
+
+(** Sessions around the explicit collection steps. *)
+module Supplied
+    (** The Mac with its launch scan stopped, so the steps are offered. *)
+    export idle () = Snap::toolbar (Snap::launched (), 1)
+
+    (** The session after choosing the sidebar entry `key`. *)
+    export onArea (session, key) = ObservationComponent::post (session, Drive::chose ("sidebar", Snap::revision (session, "sidebar"), 0, key))
+
+    (** The session after tapping the investigation toolbar button labelled `label`. *)
+    export tapLabel (session, label) = ObservationComponent::toolbar (session, label)
+
+    (** Complete only the genuinely requested generation through the internal component host. *)
+    export done (session, stage, result) = ObservationComponent::post (session, Drive::completed ("scan:${Snap::generation session}:${stage}", result))
+
+    (** The session after a valid catalog was imported from a chosen file. *)
+    export imported () =
+        asked = tapLabel (onArea (idle (), "advisories"), SupplementsLit::kImportKevCatalog)
+        Supplied::done (Snap::hold (asked, "work/chosen", Advisory::valid ()), "kev-file", "{\"path\":\"/Users/test/kev.json\",\"cancelled\":false}")
+
+    (** The demo slice of a studio session. *)
+    export demo session = Snap::slice (session, "demo")
+
+(** The explicit collection steps' cases ([SECURITY-COLLECTORS-ADVISORIES], [SECURITY-COVERAGE-NEXT]). *)
+supplementsSuite () =
+    // [SECURITY-COLLECTORS-ADVISORIES]: downloading CISA's catalog sends no device data, opens Advisories with its entries, and an HTTP error is shown without retry.
+    test ("downloading the CISA catalog sends no device data, opens Advisories with its entries, and an HTTP error is shown without retry", \() =>
+        page = Supplied::onArea (Supplied::idle (), "advisories")
+        asked = Supplied::tapLabel (page, "Download CISA catalog")
+        expect (Snap::tickets asked, "scan:3:kev")
+        expect (Doc::text (Snap::request asked, "kind"), "http")
+        expect (Doc::text (Snap::request asked, "method"), "GET")
+        expect (Doc::text (Snap::request asked, "url"), Catalog::feed)
+        expect (Doc::text (Snap::request asked, "body"), "")
+        expect (Doc::number (Snap::request asked, "limit"), Catalog::limit)
+        expect (Doc::text (Snap::request asked, "slice"), "work/http")
+        expect (Snap::progress asked, "Downloading public CISA catalog; no device data is sent…")
+        expect (Snap::busy asked, true)
+        done = Supplied::done (Snap::hold (asked, "work/http", Advisory::valid ()), "kev", TestLit::kStatus200)
+        expect (Snap::summary (done, vigil::Advisories), "available:1")
+        expect (Snap::reason (done, vigil::Advisories), "Imported CISA KEV-format catalog 2026.10.25, released 2026-10-25T00:00:00.0000Z. Retrieved over HTTPS from CISA's official GitHub mirror; no independent artifact signature. Correlation: compared with the CVEs completed checks listed for no apps (not collected) (NIST NVD) and no Homebrew formulae (not collected) (NIST NVD); 0 catalog entries match installed versions. Entries without a match stay not assessed until every app and formula has a completed check. A catalog entry is never a device match by itself, and no match does not establish safety.")
+        record = Snap::record (done, vigil::Advisories, 0)
+        expect (record.heading, "CVE-2026-0001 · Example Thing")
+        expect (record.summary, "Example flaw. A flaw.")
+        expect (record.source, Catalog::feed)
+        expect (Facts::get (record.facts, TestLit::kApplicability), "not assessed")
+        expect (Facts::get (record.facts, TestLit::kCheckKevInstalled), "")
+        expect (Rules::key record.rule, "unassessed")
+        expect (Facts::get (record.facts, "requiredAction"), "Apply updates.")
+        expect (Facts::get (record.facts, "catalogVersion"), "2026.10.25")
+        expect (Doc::text (Snap::slice (done, "route"), "tab"), TestLit::kInvestigation)
+        expect (Doc::text (Snap::slice (done, "focus"), "area"), "advisories")
+        expect (Snap::tickets done, "save:latest,save:findings")
+        expect (Snap::progress done, SupplementsLit::kCollectionFinished)
+        expect (Snap::busy done, false)
+        denied = Supplied::done (Supplied::tapLabel (done, "Download CISA catalog"), "kev", "{\"status\":503}")
+        expect (Snap::alerts denied, "Service returned HTTP 503. No automatic retry; check connectivity, authentication and service status.")
+        expect (Snap::busy denied, false)
+        expect (Snap::summary (denied, vigil::Advisories), "available:1"))
+
+    // [SECURITY-COLLECTORS-ADVISORIES] [SECURITY-VERIFICATION]: a catalog is accepted only when its count, identities and fields hold and it is within 8 MB.
+    test ("a catalog is refused when its count disagrees, an identity repeats, a field is missing, it is not JSON or it exceeds 8 MB", \() =>
+        expect (Advisory::problem (Catalog::downloaded (Advisory::valid (), 5)), "")
+        expect (Advisory::problem (Catalog::imported ("{not json", 5)), SupplementsLit::kInvalidCatalog)
+        expect (Advisory::problem (Catalog::imported (Advisory::catalog (2, [Advisory::entry TestLit::kCve20260001]), 5)), SupplementsLit::kInvalidCatalog)
+        expect (Advisory::problem (Catalog::imported (Advisory::catalog (2, [Advisory::entry TestLit::kCve20260001, Advisory::entry TestLit::kCve20260001]), 5)), SupplementsLit::kInvalidCatalog)
+        expect (Advisory::problem (Catalog::imported (Advisory::catalog (1, ["{\"cveID\":\"CVE-2026-0002\"}"]), 5)), SupplementsLit::kInvalidCatalog)
+        expect (Advisory::problem (Catalog::imported (padStart "" 8000001 "x" ?: "", 5)), "Advisory catalog exceeds 8 MB"))
+
+    // [SECURITY-COLLECTORS-ADVISORIES]: an imported file's provenance is unverified; a cancelled choice ends visibly and an invalid file is refused with evidence kept.
+    test ("importing a KEV file asks for a JSON file, keeps its provenance unverified, and refuses an invalid file", \() =>
+        page = Supplied::onArea (Supplied::idle (), "advisories")
+        asked = Supplied::tapLabel (page, SupplementsLit::kImportKevCatalog)
+        expect (Snap::tickets asked, "scan:3:kev-file")
+        expect (Doc::text (Snap::request asked, "kind"), "choose-file")
+        expect (join (Doc::texts (Snap::request asked, "types")) ",", "json")
+        expect (Doc::number (Snap::request asked, "limit"), Catalog::limit)
+        expect (Doc::text (Snap::request asked, "slice"), "work/chosen")
+        expect (Snap::progress asked, "Choose a KEV-format catalog…")
+        cancelled = Supplied::done (asked, "kev-file", "{\"cancelled\":true}")
+        expect (Snap::progress cancelled, SupplementsLit::kCollectionFinished)
+        expect (Snap::busy cancelled, false)
+        expect (Snap::alerts cancelled, "")
+        expect (Snap::summary (cancelled, vigil::Advisories), "missing")
+        chosen = Supplied::imported ()
+        expect (Snap::summary (chosen, vigil::Advisories), "available:1")
+        expect (contains (Snap::reason (chosen, vigil::Advisories)) "File provenance is unverified.", true)
+        expect ((Snap::record (chosen, vigil::Advisories, 0)).source, "Imported CISA KEV-format file (unverified origin)")
+        expect (Doc::text (Snap::slice (chosen, "focus"), "area"), "advisories")
+        bad = Supplied::done (Snap::hold (Supplied::tapLabel (chosen, SupplementsLit::kImportKevCatalog), "work/chosen", "{not json"), "kev-file", "{\"path\":\"/Users/test/kev.json\",\"cancelled\":false}")
+        expect (Snap::alerts bad, SupplementsLit::kInvalidCatalog)
+        expect (Snap::summary (bad, vigil::Advisories), "available:1"))
+
+    // [SECURITY-COLLECTORS-ADVISORIES] [SECURITY-COVERAGE]: a snapshot has no advisory feed, so the imported catalog is kept and marked stale rather than lost.
+    test ("a snapshot after an import keeps the cached catalog, marked stale", \() =>
+        next = Mac::snapshot (Supplied::tapLabel (Supplied::imported (), "Refresh"), "/Users/test/.hidden/agent")
+        expect (Snap::summary (next, vigil::Advisories), "stale:1")
+        expect (contains (Snap::reason (next, vigil::Advisories)) "Cached catalog; refresh explicitly. Current collection: No CISA KEV catalog has been downloaded or imported, so no installed version was matched against it. Imported CISA KEV-format catalog 2026.10.25", true)
+        expect (Snap::summary (next, vigil::Startup), "partial:2"))
+
+    // [SECURITY-COVERAGE-NEXT] [SECURITY-COLLECTORS-FILES]: choosing a folder lists only its immediate hidden entries, and the choice is remembered for the next snapshot.
+    test ("choosing a folder lists its hidden entries from metadata only and opens Files", \() =>
+        page = Supplied::onArea (Supplied::idle (), "files")
+        asked = Supplied::tapLabel (page, "Choose folder")
+        expect (Snap::tickets asked, "scan:3:folder")
+        expect (Doc::text (Snap::request asked, "kind"), "choose-folder")
+        expect (Snap::progress asked, "Choose a folder to inspect…")
+        cancelled = Supplied::done (asked, "folder", "{\"cancelled\":true}")
+        expect (Snap::progress cancelled, SupplementsLit::kCollectionFinished)
+        expect (Snap::busy cancelled, false)
+        chosen = Supplied::done (Supplied::tapLabel (cancelled, "Choose folder"), "folder", "{\"path\":\"/Users/test/Projects\",\"cancelled\":false}")
+        expect (Snap::tickets chosen, "scan:4:folder-files")
+        expect (Doc::text (Snap::request chosen, "kind"), "list-directories")
+        expect (join (Doc::texts (Snap::request chosen, "paths")) ",", SupplementsLit::kUsersTestProjects)
+        expect (Doc::number (Snap::request chosen, "limit"), 2000)
+        expect (Doc::text (Snap::slice (chosen, "scan"), "folder"), SupplementsLit::kUsersTestProjects)
+        listed = Snap::listed (chosen, "folder-files", [Mac::folder (SupplementsLit::kUsersTestProjects, [Mac::entry (".git", "/Users/test/Projects/.git", true, false, true), Mac::entry ("src", "/Users/test/Projects/src", true, false, false)])])
+        expect (Snap::summary (listed, vigil::Files), "available:1")
+        expect (Snap::reason (listed, vigil::Files), "Immediate entries of /Users/test/Projects; limit 2,000. No traversal through subdirectories or symlinks.")
+        expect ((Snap::record (listed, vigil::Files, 0)).path, "/Users/test/Projects/.git")
+        expect (Doc::text (Snap::slice (listed, "focus"), "area"), "files")
+        expect (Snap::tickets listed, "save:latest,save:findings"))
+
+    // [DESIGN-EVIDENCE]: revealing a record asks the host to show its path; nothing else happens.
+    test ("revealing the picked record asks the host to show its path", \() =>
+        revealed = Snap::tapped (Verified::picked (), "detail", 1)
+        expect (Snap::tickets revealed, "reveal")
+        expect (Doc::text (Snap::request revealed, "kind"), "reveal")
+        expect (Doc::text (Snap::request revealed, "path"), TestLit::kApplicationsSafariApp)
+        expect (Snap::busy revealed, false))
+
+    // [UI-EVENTS]: a value that arrives through a binding of another kind is reported, never acted on; revealing with nothing picked does nothing.
+    test ("a value that reaches the wrong binding group is reported and nothing is revealed without a picked record", \() =>
+        handle ui::Slices
+            fetch _ => ""
+        context = ui::Context(now = 20, offset = 0, platform = "macos", home = "/Users/test", arguments = [], hostDark = false)
+        store = vigil::Initial::store context
+        none = Update::update (context, store, ui::Act(act = Acts::collect vigil::RevealRecord))
+        expect (length none.requests, 0)
+        complaint = "A control delivered a value its binding does not accept"
+        typed = Update::update (context, store, ui::Entered(entry = Acts::collect vigil::Refresh, entered = "x"))
+        expect (listGet typed.stepStore.activity.alerts 0 ?: "", complaint)
+        turned = Update::update (context, store, ui::Switched(toggle = Acts::move vigil::Filter, switched = true))
+        expect (listGet turned.stepStore.activity.alerts 0 ?: "", complaint)
+        sized = Update::update (context, store, ui::Resized(resizer = Acts::turn vigil::ReviewOnly, resized = 300))
+        expect (listGet sized.stepStore.activity.alerts 0 ?: "", complaint)
+        pressed = Update::update (context, store, ui::Act(act = Acts::size vigil::InspectorColumn))
+        expect (listGet pressed.stepStore.activity.alerts 0 ?: "", complaint)
+        expect (length pressed.requests, 0))
+
+    // [DESIGN-SYSTEM]: the design library's demonstrations change only their own session slice.
+    test ("the design library's note, save, clear and reveal demonstrations change only the demo slice", \() =>
+        studio = Session(snapEnvelope = Drive::from (Drive::launch ("macos", 0, "[\"--studio\"]")), snapHeld = [])
+        expect (contains (Drive::keys studio.snapEnvelope) "library", true)
+        noted = Snap::chose (studio, "library", Snap::eventOf (studio, "library", "prompt", "Investigation note"), "Check the signer")
+        expect (Doc::text (Supplied::demo noted, "note"), "Check the signer")
+        expect (Doc::flag (Supplied::demo noted, "saved"), false)
+        saved = Snap::tapped (noted, "library", Snap::eventOf (noted, "library", "label", "Save note"))
+        expect (Doc::flag (Supplied::demo saved, "saved"), true)
+        expect (Snap::eventOf (saved, "library", "label", "Saved in this session") >= 0, true)
+        cleared = Snap::tapped (saved, "library", Snap::eventOf (saved, "library", "label", "Clear"))
+        expect (Doc::text (Supplied::demo cleared, "note"), "")
+        expect (Doc::flag (Supplied::demo cleared, "saved"), false)
+        shown = Snap::tapped (cleared, "library", Snap::eventOf (cleared, "library", "label", "Reveal detail"))
+        expect (Doc::flag (Supplied::demo shown, "revealed"), true)
+        hidden = Snap::tapped (shown, "library", Snap::eventOf (shown, "library", "label", "Close detail"))
+        expect (Doc::flag (Supplied::demo hidden, "revealed"), false)
+        expect (Snap::tickets hidden, ""))
+
+    // [AGENT-CHOICE] [AGENT-PRIVACY]: choosing a model changes what would be sent, so it withdraws approval and stops a request in flight.
+    test ("choosing a model withdraws approval and cancels the question in flight", \() =>
+        sent = Assisted::sent (Assisted::ready ())
+        expect (Doc::text (Assisted::slice sent, "asking") == "", false)
+        cleared = Drive::post (sent, Drive::chose ("assistant", Assisted::revision sent, 2, ""))
+        expect (Drive::tickets cleared, "cancel")
+        expect (Doc::text (Assisted::slice cleared, "chosen"), "")
+        expect (Doc::flag (Assisted::slice cleared, "approved"), false)
+        expect (Doc::text (Assisted::slice cleared, "asking"), "")
+        chosen = Drive::post (cleared, Drive::chose ("assistant", Assisted::revision cleared, 2, Assisted::configId))
+        expect (Doc::text (Assisted::slice chosen, "chosen"), Assisted::configId)
+        expect (Drive::tickets chosen, ""))
+
+    // [SECURITY-PRIVACY] [SECURITY-COVERAGE]: a saved snapshot restored at launch is stale, and becomes the comparison point for the launch scan.
+    test ("a saved snapshot restored at launch is marked stale and becomes the comparison point", \() =>
+        report = Doc::write (Codec::report (1699990000, [Flags::section (vigil::Startup, vigil::Partial, [Flags::record ("agent", vigil::HiddenStartup)])]))
+        first = Session(snapEnvelope = Drive::started "macos", snapHeld = [])
+        loads = [Drive::completed (TestLit::kLoadFindings, TestLit::kFoundFalse), Drive::completed (TestLit::kLoadBaselines, TestLit::kFoundFalse), Drive::completed (TestLit::kLoadHistory, "{\"names\":[]}")]
+        loaded = foldList (loads, first, \(session, event) => Snap::step (session, event))
+        restored = Snap::step (Snap::hold (loaded, "saved/latest", report), Drive::completed ("load:latest", TestLit::kFoundTrue))
+        expect (Snap::tickets restored, TestLit::kScan1AppsRoots)
+        expect (Snap::told (Codec::held (Snap::held (restored, "previous/startup"))), "stale:1:Saved snapshot; refresh before use. fixture limits")
+        expect (Snap::held (restored, "section/startup"), "")
+        expect (Snap::alerts restored, ""))

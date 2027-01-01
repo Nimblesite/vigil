@@ -1,0 +1,9 @@
+// [UI-TESTING-CALLBACK-COVERAGE]: models are emitted from models.td.
+namespace proof
+
+__MODELS__
+
+module Steps
+    entries section = mapList (section.records, \item => Item(value = item.value))
+    (** Transform every record through a function value, as application composition does. *)
+    export gather sections = mapList (sections, entries)

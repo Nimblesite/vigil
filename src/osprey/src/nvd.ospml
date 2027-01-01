@@ -1,0 +1,107 @@
+// [SECURITY-APPS-VULNERABILITIES-NVD]: NIST NVD CVE API 2.0 records, with
+// applicability evaluated here from each CVE's own configurations. NVD's
+// candidate count is never a verdict: a platform-only mention is not a
+// vulnerable product.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** NIST NVD CVE API 2.0, queried by reviewed product identity and evaluated locally.
+    https://nvd.nist.gov/developers/vulnerabilities documents `virtualMatchString`, `noRejected`, paging and the six-second request spacing. *)
+module Nvd
+    (** The public endpoint; only a CPE match string and paging travel in the query. *)
+    export endpoint = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+
+    (** CVEs per page; the response limit bounds each page. *)
+    export page = 200
+
+    (** The most candidates one identity may page through (25 pages); more leave the check incomplete. *)
+    export candidates = 5000
+
+    (** NVD asks unauthenticated clients to sleep six seconds between requests. *)
+    export pause = "6"
+
+    // [SECURITY-APPS-VULNERABILITIES-NVD-CANDIDATES]: concrete version/platform filters omit wildcard/range records.
+    candidateIdentity cpe = join (Lists::slice (split cpe ":" ?: [], 0, 5)) ":"
+
+    (** Retrieve candidates by part/vendor/product; evaluate the full target CPE locally. *)
+    export address (cpe, start) = "${endpoint}?virtualMatchString=${candidateIdentity cpe}&noRejected&resultsPerPage=${page}&startIndex=${start}"
+
+    (** A bounded GET whose page the host holds under `work/nvd`. *)
+    export request (cpe, start) = ui::Http(method = "GET", url = address (cpe, start), headers = [ui::Header(headerName = "User-Agent", headerValue = "Vigil")], body = "", responseLimit = 8000000, deadline = 60000, responseSlice = "work/nvd")
+
+    numeric part = match parseInt part
+        Error _ => false
+        Success value => value >= 0 && toString value == part
+
+    (** Only canonical dotted numeric versions have a supported range-order policy. *)
+    export comparable version = byteLength version > 0 && byteLength version <= 40 && Lists::all (split version "." ?: [], numeric)
+
+    order (a, b) = Pick::either (a < b, 0 - 1, Pick::either (a > b, 1, 0))
+
+    ordered (left, right) =
+        a = split left "." ?: []
+        b = split right "." ?: []
+        count = Pick::either (length a > length b, length a, length b)
+        foldList (range (0, count) |> toList, 0, \(found, index) => Pick::either (found != 0, found, order (parseInt (listGet a index ?: "0") ?: 0, parseInt (listGet b index ?: "0") ?: 0)))
+
+    (** Range ordering is checked; unsupported version schemes have no guessed order.
+        This never establishes literal CPE-version equality. *)
+    export compare (left, right) = match comparable left && comparable right
+        false => Error(message = "Unsupported NVD version ordering")
+        true => Success(value = ordered (left, right))
+
+    (** Typed applicability using positively observed environment identities. *)
+    export classification (cve, cpe, context) = NvdLogic::classify (cve, cpe, context)
+
+    outcome value = match value
+        CpeTrue => "yes"
+        CpeFalse => "no"
+        CpeUnknown => "unknown"
+
+    (** Compatibility receipt: without environment observations, prerequisites stay unknown. *)
+    export verdict (cve, cpe) = outcome (classification (cve, cpe, CpeContext(contextOs = "", contextNames = [])))
+
+    (** True only when positive evidence establishes the target's vulnerable configuration. *)
+    export applies (cve, cpe) = verdict (cve, cpe) == "yes"
+
+    (** One typed page assessment preserves known matches beside unknown candidates. *)
+    export assessment (doc, cpe, context) = NvdLogic::assess (doc, cpe, context)
+
+    scored (metrics, key) = Doc::text (Doc::field (listGet (Doc::items (Doc::field (metrics, key))) 0 ?: JsonNull, "cvssData"), "baseSeverity")
+
+    (** The CVSS severity NVD records, preferring the newest CVSS version, or `UNSCORED`. *)
+    export severity cve =
+        metrics = Doc::field (cve, "metrics")
+        legacy = Doc::text (listGet (Doc::items (Doc::field (metrics, "cvssMetricV2"))) 0 ?: JsonNull, "baseSeverity")
+        listGet (filterList (listAppend (mapList (["cvssMetricV40", "cvssMetricV31", "cvssMetricV30"], \key => scored (metrics, key))) legacy, \level => level != "")) 0 ?: "UNSCORED"
+
+    (** A severity's rank, so the highest can be kept. *)
+    export rank level = match level
+        "CRITICAL" => 4
+        "HIGH" => 3
+        "MEDIUM" => 2
+        "LOW" => 1
+        _ => 0
+
+    (** True when NVD carries CISA's Known Exploited Vulnerabilities entry for the CVE. *)
+    export exploited cve = Shapes::text (cve, "cisaExploitAdd")
+
+    entry item = Shapes::object (item, "cve") && NvdSchema::record (Doc::field (item, "cve"))
+
+    kPerPage = "resultsPerPage"
+    kVulns = "vulnerabilities"
+
+    shape doc = Doc::text (doc, "format") == "NVD_CVE" && Shapes::text (doc, "timestamp") && Lists::all (["totalResults", "startIndex", kPerPage], \key => Shapes::number (doc, key) && Doc::number (doc, key) >= 0) && Shapes::array (doc, kVulns)
+
+    valid doc = shape doc && length (Doc::items (Doc::field (doc, kVulns))) == Doc::number (doc, kPerPage) && Doc::number (doc, kPerPage) <= page && Lists::all (Doc::items (Doc::field (doc, kVulns)), entry)
+
+    (** One page of NVD results; a malformed, truncated or oversized page is rejected whole, never read as no match. *)
+    export read text = match byteLength text <= 8000000
+        false => Error(message = "NVD page exceeds 8 MB")
+        true => match jsonDecode text
+            Error _ => Error(message = "NVD returned invalid JSON")
+            Success doc => Pick::either (valid doc, Success(value = doc), Error(message = "NVD page lacks the CVE API 2.0 shape, valid CVE identifiers or typed applicability criteria"))
+

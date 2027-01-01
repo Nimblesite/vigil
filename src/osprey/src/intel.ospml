@@ -1,0 +1,133 @@
+// Implements [SECURITY-COLLECTORS-ADVISORIES], [AGENT-VENDOR],
+// [AGENT-CHOICE] and [AGENT-PRIVACY]: an imported catalog is never a device
+// match, and the optional assistant receives only the approved question.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** CISA's Known Exploited Vulnerabilities catalog, downloaded or imported. An entry alone is never a device match; Exploited correlates it with completed checks ([SECURITY-COLLECTORS-ADVISORIES]). *)
+module Catalog
+    (** The largest KEV catalog accepted, in bytes. *)
+    export limit = 8000000
+
+    (** CISA's Known Exploited Vulnerabilities catalog; downloading it sends no device data. *)
+    export feed = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
+
+    kRequiredAction = "requiredAction"
+    kCatalogVersion = "catalogVersion"
+
+    entryProblem doc = Shapes::texts (doc, ["cveID", "vendorProject", "product", "vulnerabilityName", "shortDescription", kRequiredAction, "dateAdded"]) == false
+
+    record (entry, version, source, now) =
+        cve = Doc::text (entry, "cveID")
+        Parse::evidence (cve, "${cve} · ${Doc::text (entry, "vendorProject")} ${Doc::text (entry, "product")}", "${Doc::text (entry, "vulnerabilityName")}. ${Doc::text (entry, "shortDescription")}", "", source, now, [Facts::fact ("applicability", "not assessed"), Facts::fact ("check.kev.cve", cve), Facts::fact (kRequiredAction, Doc::text (entry, kRequiredAction)), Facts::fact ("added", Doc::text (entry, "dateAdded")), Facts::fact (kCatalogVersion, version), Facts::fact ("reference", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog")])
+
+    valid doc =
+        entries = Doc::items (Doc::field (doc, "vulnerabilities"))
+        count = Doc::number (doc, "count")
+        Shapes::texts (doc, [kCatalogVersion, "dateReleased"]) && Shapes::number (doc, "count") && count == length entries && count <= 20000 && Lists::any (entries, \entry => entryProblem entry) == false && Lists::distinct (mapList (entries, \entry => Doc::text (entry, "cveID")))
+
+    reason (doc, provenance) = "Imported CISA KEV-format catalog ${Doc::text (doc, kCatalogVersion)}, released ${Doc::text (doc, "dateReleased")}. ${provenance}"
+
+    catalog (doc, provenance, source, now) = Section(area = Advisories, coverage = Available, reason = reason (doc, provenance), records = mapList (Doc::items (Doc::field (doc, "vulnerabilities")), \entry => record (entry, Doc::text (doc, kCatalogVersion), source, now)), collected = now)
+
+    decoded (text, provenance, source, now) = match byteLength text > limit
+        true => Error(message = "Advisory catalog exceeds 8 MB")
+        false => match jsonDecode text
+            Error _ => Error(message = "Invalid advisory catalog count or identities")
+            Success doc => Pick::either (valid doc, Success(value = catalog (doc, provenance, source, now)), Error(message = "Invalid advisory catalog count or identities"))
+
+    (** A user-imported KEV-format file: provenance unverified. *)
+    export imported (text, now) = decoded (text, "File provenance is unverified.", "Imported CISA KEV-format file (unverified origin)", now)
+
+    (** The catalog retrieved over HTTPS from CISA's GitHub mirror. *)
+    export downloaded (text, now) = decoded (text, "Retrieved over HTTPS from CISA's official GitHub mirror; no independent artifact signature.", feed, now)
+
+    (** An empty advisory collection keeps the cached catalog, marked stale. *)
+    export retain : (Section, Section) -> Section
+    retain (current, cached) = match length current.records == 0 && length cached.records > 0
+        false => current
+        true => cached(coverage = Stale, reason = "Cached catalog; refresh explicitly. Current collection: ${current.reason} ${cached.reason}")
+
+(** The optional assistant's vendor contract: its host, token shape, endpoints and model catalog ([AGENT-VENDOR]). *)
+module Agent
+    (** The only host the optional assistant talks to ([AGENT-VENDOR]). *)
+    export host = "api.nimblesite.ai"
+
+    jwtCharacter code = contains "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_." code
+
+    (** True when `text` has the shape of a JWT: three dot-separated parts of URL-safe characters, at most 16,000 bytes. Shape alone is not trust; the vendor checks the token. *)
+    export token text = length (split text "." ?: []) == 3 && byteLength text <= 16000 && Lists::all (mapList (range (0, byteLength text) |> toList, \index => substring text index (satAdd index 1) ?: "?"), \code => jwtCharacter code)
+
+    hex text = Shapes::digest text
+
+    uuid text = byteLength text == 36 && Lists::all (mapList (range (0, 36) |> toList, \index => substring text index (satAdd index 1) ?: "?"), \code => contains "0123456789abcdefABCDEF-" code) && length (split text "-" ?: []) == 5
+
+    (** The chat endpoint for model configuration `config`. *)
+    export endpoint config = "https://${host}/api/v1/end-user/chat/${toLowerCase config.configId}"
+
+    body (config, message) = Doc::write (JsonObject [Doc::str ("message", message), Doc::str ("tool_manifest_sha256", config.contractHash)])
+
+    (** The one-turn request, or why it cannot be sent. Consent is explicit and per question. *)
+    export request : (AgentConfig, string, string, bool, string) -> Result<ui::Capability, string>
+    request (config, bearer, message, consent, slice) = match consent
+        false => Error(message = "AI disclosure was not approved")
+        true => match trim message != "" && byteLength message <= 16000
+            false => Error(message = "Enter a question up to 16 KB")
+            true => match token bearer
+                false => Error(message = "Use a valid end-user JWT; operator API keys are not supported")
+                true => Pick::either (hex config.contractHash && uuid config.configId, Success(value = ui::Http(method = "POST", url = endpoint config, headers = [ui::Header(headerName = "Content-Type", headerValue = "application/json"), ui::Header(headerName = "Authorization", headerValue = "Bearer ${bearer}")], body = body (config, message), responseLimit = 1000000, deadline = 60000, responseSlice = slice)), Error(message = "Invalid deployed configuration contract hash"))
+
+    replyValid doc = length (Doc::items (Doc::field (doc, "tool_calls"))) == 0 && Shapes::array (doc, "tool_calls") && uuid (Doc::text (doc, "conversation_id")) && Shapes::text (doc, "response")
+
+    (** The assistant's text; any tool request is refused and nothing local runs. *)
+    export reply text = match byteLength text <= 1000000
+        false => Error(message = "Unsupported agent response or tool request. No local tool was executed.")
+        true =>
+            doc = Doc::parse text
+            Pick::either (replyValid doc, Success(value = Doc::text (doc, "response")), Error(message = "Unsupported agent response or tool request. No local tool was executed."))
+
+    (** A model configuration from an imported catalog entry. *)
+    export config doc = AgentConfig(configName = Doc::text (doc, "name"), provider = Doc::text (doc, "provider"), model = Doc::text (doc, "model"), configId = Doc::text (doc, "configID"), contractHash = Doc::text (doc, "contractHash"))
+
+    configValid doc = Shapes::texts (doc, ["name", "provider", "model", "configID", "contractHash"]) && uuid (Doc::text (doc, "configID"))
+
+    (** Model configurations supplied by a deployment administrator. *)
+    export catalog text = match byteLength text <= 100000
+        false => Error(message = "Invalid model catalog")
+        true =>
+            items = Doc::items (Doc::parse text)
+            ok = length items > 0 && length items <= 100 && Lists::all (items, \item => configValid item) && Lists::distinct (mapList (items, \item => toLowerCase (Doc::text (item, "configID"))))
+            Pick::either (ok, Success(value = mapList (items, \item => config item)), Error(message = "Invalid model catalog"))
+
+    (** How a model configuration is named in the picker: its name, provider and model. *)
+    export label config = "${config.configName} · ${config.provider}/${config.model}"
+
+(** File fingerprints and their recorded baselines. *)
+module Integrity
+    (** The largest file fingerprinted, in bytes. *)
+    export limit = 32000000
+
+    (** The most baselines kept. *)
+    export baselineLimit = 1000
+
+    (** The fingerprint the host reported, recorded at `now`: path, SHA-256, size, device and inode. *)
+    export fingerprint (doc, now) = Baseline(baselinePath = Doc::text (doc, "path"), sha256 = Doc::text (doc, "sha256"), bytes = Doc::number (doc, "bytes"), device = Doc::number (doc, "device"), inode = Doc::number (doc, "inode"), recorded = now)
+
+    (** The exact comparison input, captured before a later baseline edit ([SECURITY-INTEGRITY-CHECK]). *)
+    export baselineFor (baselines, observed) = match Lists::find (baselines, \item => item.baselinePath == observed.baselinePath)
+        Error _ => []
+        Success prior => listAppend [] prior
+
+    (** What a new observation means against the recorded baselines. *)
+    export compare (baselines, observed) = match listGet (baselineFor (baselines, observed)) 0
+        Error _ => "No prior baseline. This observation does not establish a trusted clean state."
+        Success prior => Pick::either (prior.sha256 == observed.sha256, "Content matches the recorded baseline observation.", "Content changed since the baseline. Review the change; updates may be legitimate.")
+
+    (** The baselines with `observed` replacing any earlier baseline for the same path, or an error when the limit is reached. *)
+    export record : (List<Baseline>, Baseline) -> Result<List<Baseline>, string>
+    record (baselines, observed) =
+        kept = listAppend (filterList (baselines, \item => item.baselinePath != observed.baselinePath)) observed
+        Pick::either (length kept <= baselineLimit, Success(value = kept), Error(message = "Baseline limit reached"))

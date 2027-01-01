@@ -1,0 +1,17 @@
+// [SECURITY-APPS-VULNERABILITIES-NVD-CANDIDATES]: candidate filtering must not hide applicable ranges.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Nvd
+
+(** Public zlib/NVD regression; no device data or network is used by this test. *)
+nvdCandidateLookupSuite () =
+    test ("NVD candidate discovery uses product identity while installed version and platform remain local", \() =>
+        target = "cpe:2.3:a:zlib:zlib:1.2.12:*:*:*:*:macos:*:*"
+        expect (Nvd::address (target, 0), "https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:a:zlib:zlib&noRejected&resultsPerPage=200&startIndex=0")
+        expect (Nvd::address ("cpe:2.3:o:apple:macos:26.7.1", 200), "https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString=cpe:2.3:o:apple:macos&noRejected&resultsPerPage=200&startIndex=200")
+        // Actual NIST CVE-2022-37434 configuration: zlib versions through 1.2.12.
+        // https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2022-37434
+        cve = Doc::parse "{\"configurations\":[{\"nodes\":[{\"operator\":\"OR\",\"negate\":false,\"cpeMatch\":[{\"vulnerable\":true,\"criteria\":\"cpe:2.3:a:zlib:zlib:*:*:*:*:*:*:*:*\",\"versionEndIncluding\":\"1.2.12\"}]}]}]}"
+        expect (Nvd::applies (cve, target), true)
+        expect (Nvd::applies (cve, "cpe:2.3:a:zlib:zlib:1.2.13:*:*:*:*:macos:*:*"), false))

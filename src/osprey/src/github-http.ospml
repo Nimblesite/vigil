@@ -1,0 +1,64 @@
+// [SECURITY-PACKAGES-SOURCES-GITHUB]: opaque cursors never choose a new origin or query.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** Bounded GitHub transport receipts, canonical pagination and source-specific retry advice. *)
+module GithubHTTP
+    (** Reviewed npm/Yarn feed; installed versions are evaluated locally. *)
+    export feed = "https://api.github.com/advisories?type=reviewed&ecosystem=npm&affects=yarn&per_page=100"
+
+    (** ASCII-only fields fail closed rather than repairing hostile source metadata. *)
+    export allowed (text, alphabet) = byteLength text > 0 && Lists::all (range (0, byteLength text) |> toList, \index => contains alphabet (substring text index (satAdd index 1) ?: "?"))
+
+    escape (text, index) = (substring text index (satAdd index 1) ?: "") != "%" || (satAdd index 3 <= byteLength text && allowed (substring text (satAdd index 1) (satAdd index 3) ?: "", "0123456789abcdefABCDEF"))
+
+    cursor text = byteLength text <= 2048 && allowed (text, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~%") && Lists::all (range (0, byteLength text) |> toList, \index => escape (text, index))
+
+    scoped (address, parameter) = startsWith address "${feed}&${parameter}=" && cursor (drop address (satAdd (byteLength feed) (satAdd (byteLength parameter) 2)))
+
+    address item =
+        first = trim (listGet (split item ";" ?: []) 0 ?: "")
+        substring first 1 (satSub (byteLength first) 1) ?: ""
+
+    relation item = trim (listGet (split item ";" ?: []) 1 ?: "")
+
+    link item =
+        parts = split item ";" ?: []
+        first = trim (listGet parts 0 ?: "")
+        target = address item
+        length parts == 2 && startsWith first "<" && endsWith first ">" && (target == feed || scoped (target, "after") || scoped (target, "before")) && Lists::any (["rel=\"next\"", "rel=\"prev\"", "rel=\"first\"", "rel=\"last\""], \known => known == relation item) && (relation item != "rel=\"next\"" || scoped (target, "after"))
+
+    pair item = Shapes::texts (item, ["name", "value"]) && allowed (Doc::text (item, "name"), "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~") && contains (Doc::text (item, "value")) "\r" == false && contains (Doc::text (item, "value")) "\n" == false
+
+    values (output, name) = filterList (Doc::items (Doc::field (output, "headers")), \item => toLowerCase (Doc::text (item, "name")) == name)
+
+    valid output = Shapes::array (output, "headers") && length (Doc::items (Doc::field (output, "headers"))) <= 100 && Lists::all (Doc::items (Doc::field (output, "headers")), pair) && foldList (Doc::items (Doc::field (output, "headers")), 0, \(size, item) => satAdd size (satAdd (byteLength (Doc::text (item, "name"))) (byteLength (Doc::text (item, "value"))))) <= 16384 && Lists::all (["link", "retry-after", "x-ratelimit-reset"], \name => length (values (output, name)) <= 1)
+
+    continuation text =
+        entries = mapList (split text "," ?: [], trim)
+        match length entries > 0 && length entries <= 4 && Lists::all (entries, link) && Lists::distinct (mapList (entries, relation))
+            false => Error(message = "GitHub pagination metadata is unsupported or changes the approved source query")
+            true => Success(value = address (Lists::find (entries, \item => relation item == "rel=\"next\"") ?: ""))
+
+    (** Missing legacy headers never certify an empty or complete feed. *)
+    export next output = match valid output
+        false => Error(message = "GitHub response header evidence is missing, ambiguous or invalid; update/restart Vigil and retry")
+        true => match values (output, "link")
+            [] => Success(value = "")
+            entries => continuation (Doc::text (listGet entries 0 ?: JsonNull, "value"))
+
+    header (output, name) = Doc::text (listGet (values (output, name)) 0 ?: JsonNull, "value")
+
+    retry (output, now) =
+        seconds = parseInt (header (output, "retry-after")) ?: 0
+        reset = parseInt (header (output, "x-ratelimit-reset")) ?: 0
+        due = Pick::either (seconds > 0 && seconds <= Time::day, satAdd now seconds, reset)
+        Pick::either (due > now && satSub due now <= Time::day, "Retry after ${Time::show (due, 0)} UTC, then approve a new package check.", "Wait for GitHub’s rate limit to reset, then approve a new package check; no usable retry time was supplied.")
+
+    (** Source errors are actionable and never trigger an automatic retry. *)
+    export problem (output, now) = match Doc::number (output, "status") == 429 || (Doc::number (output, "status") == 403 && (header (output, "x-ratelimit-remaining") == "0" || header (output, "retry-after") != ""))
+        true => "GitHub HTTP ${Doc::number (output, "status")}. ${retry (output, now)}"
+        false => "GitHub HTTP ${Doc::number (output, "status")}; review connectivity and GitHub service status, then approve and retry."

@@ -1,0 +1,6 @@
+{# [WEBSITE-JOURNAL] One card contract for home and archive. #}
+<div class="grid">
+{% for post in collections.journal %}
+<article><a class="card" href="{{ post.url }}"><img src="/assets/{{ post.data.art }}.svg" alt="" width="800" height="520" loading="lazy"><small>{{ post.data.category }} · {{ post.data.reading }}</small><h3>{{ post.data.title }}</h3><p>{{ post.data.description }}</p><span>Read the story ↗</span></a></article>
+{% endfor %}
+</div>

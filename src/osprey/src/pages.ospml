@@ -1,0 +1,127 @@
+// Implements [SECURITY-EVIDENCE], [SECURITY-COLLECTORS-FILES] and
+// [AGENT-PRIVACY]: the review queue, snapshot history, file integrity and
+// the optional assistant, each composed from the framework's components.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import ui::Ui
+
+(** The review queue page. *)
+module ReviewPage
+    findingRow finding = Ui::entry (finding.findingId, Areas::symbol finding.findingArea, "", Ui::column [Ui::caption "${Areas::title finding.findingArea} · ${Statuses::key finding.status}", Shared::headline finding.subject.heading, Badges::rule finding.findingRule])
+
+    queue review = match length (review.findings) == 0
+        true => Ui::empty ("checklist", "Review observations", "Review items appear after scanning or signature inspection. An empty queue does not establish that the device is safe.")
+        false => Ui::rows (mapList (review.findings, \finding => findingRow finding), review.chosenFinding, Acts::move PickFinding)
+
+    evidence finding = Ui::section ("Evidence", "Review context, not a malware verdict. Resolution requires a relevant follow-up observation; missing data cannot resolve a finding.", [
+        Ui::icon (Areas::symbol finding.findingArea), Shared::title finding.subject.heading, Shared::callout finding.subject.summary, ui::Divider,
+        Ui::pair ("Rule", Rules::key finding.findingRule), Ui::pair ("First seen", Shared::local finding.firstSeen), Ui::pair ("Last observed", Shared::local finding.lastSeen), Ui::pair ("Status", Statuses::key finding.status), Shared::advice finding.subject,
+        CheckDetails::view (finding.findingArea, finding.subject), WarningAI::view (finding.findingArea, finding.subject),
+    ])
+
+    decisions (review, idle) = Ui::column [
+        Ui::row [Ui::action ("Acknowledge", "checkmark", ui::Plain, idle, Acts::decide Acknowledge), Ui::action ("Investigate", "magnifyingglass", ui::Plain, idle, Acts::decide Investigate)],
+        Ui::row [Ui::action ("Suppress for 7 days", "bell.slash", ui::Plain, idle && trim review.reviewNote != "", Acts::decide Suppress), Ui::action ("Reopen", "arrow.uturn.backward", ui::Plain, idle, Acts::decide Reopen)],
+    ]
+
+    expiry finding = Shared::when (finding.expires > 0, Ui::caption "Suppression expires ${Shared::local finding.expires}. Changes in evidence reopen review.")
+
+    investigation (review, finding, idle) = Ui::section ("Investigation", "", listConcat [Ui::field ("Investigation note / suppression reason", review.reviewNote, "", Acts::move ReviewNote), decisions (review, idle), Shared::muted finding.note] (expiry finding))
+
+    detail (review, idle) = match Lists::find (review.findings, \finding => finding.findingId == review.chosenFinding)
+        Error _ => Ui::section ("Evidence", "", [Shared::muted "Select a finding to review it."])
+        Success finding => Ui::column [evidence finding, investigation (review, finding, idle)]
+
+    (** The review queue: findings beside the selected one, with the decisions that acknowledge, investigate, suppress or reopen it, each keeping its reason. *)
+    export page : Unit -> ui::Node<Action>
+    page () =
+        review = Watch::review ()
+        warning = Shared::when (review.findingsProblem != "", Shared::danger review.findingsProblem)
+        content = listConcat warning [Shared::inspected (queue review, detail (review, (Watch::activity ()).busy == false && review.findingsReady))]
+        Ui::screen ("Review queue", "", [], listConcat [Shared::intro ("Review", "Review queue", "Acknowledge, investigate or suppress what you have checked. Every decision keeps its reason.")] content)
+
+(** The snapshot history page. *)
+module HistoryPage
+    snapshotRow item = Ui::item (item.snapshotName, Ui::column [Shared::headline (Shared::local item.created), Ui::caption "Read-only snapshot"])
+
+    recordRow (area, record) = Ui::item (CheckDetails::key (area, record), Shared::observation record)
+
+    records section = listConcat [Ui::rows (mapList (Lists::slice (section.records, 0, 100), \record => recordRow (section.area, record)), (Watch::focus ()).picked, Acts::move PickRecord)] (Shared::when (length section.records > 100, Ui::caption "Showing the first 100 entries; full evidence is retained in this snapshot."))
+
+    sectionView section = Ui::section (Areas::title section.area, Availability::scope section.area, listConcat [Ui::row [Shared::title "${length section.records} entries", ui::Spacer, Badges::coverage section.coverage], Ui::caption section.reason] (records section))
+
+    inspected flag = Ui::column [Ui::button ("Back to snapshot", "arrow.left", Acts::tool BackToSnapshot), Ui::section (flag.flagged.heading, "Unverified historical snapshot; these reported checks do not establish current state.", [Shared::observation flag.flagged, CheckDetails::view (flag.flagArea, flag.flagged), WarningAI::view (flag.flagArea, flag.flagged)])]
+
+    contents sections = match CheckDetails::selected (sections, (Watch::focus ()).picked)
+        Success flag => inspected flag
+        Error _ => Ui::column (mapList (sections, \section => sectionView section))
+
+    report (archive, text) = match archive.openedSnapshot != "" && text != ""
+        false => Ui::section ("Snapshot", "", [Ui::empty ("clock", "Local snapshot history", Pick::either (archive.archiveFailure == "", "Select a snapshot to read what it recorded.", archive.archiveFailure))])
+        true => contents (Availability::sections (Reports::sections (Doc::parse text)))
+
+    snapshots archive = match length archive.snapshots == 0
+        true => Ui::empty ("clock", "No snapshots yet", "A snapshot is kept after each completed scan.")
+        false => Ui::rows (mapList (archive.snapshots, \item => snapshotRow item), archive.openedSnapshot, Acts::move PickSnapshot)
+
+    (** Snapshot history: the kept snapshots beside the opened one's report; a past observation never describes the current state. *)
+    export page : Unit -> ui::Node<Action>
+    page () =
+        archive = Watch::archive ()
+        Ui::screen ("Snapshot history", "", [], [Shared::intro ("History", "Snapshot history", "Up to 30 snapshots are kept for 30 days. Historical observations do not describe current state."), Ui::aside (report (archive, (Watch::opened ()).openedText), ui::Leading, snapshots archive, (Watch::columns ()).snapshotWidth, Acts::size SnapshotColumn)])
+
+(** The file integrity page. *)
+module IntegrityPage
+    baseline item = Ui::column [Ui::text item.baselinePath, Ui::caption "Recorded ${Shared::local item.recorded} · ${item.sha256}"]
+
+    observed prints = match listGet prints.observedPrint 0
+        Error _ => []
+        Success print => [Shared::mono "SHA-256: ${print.sha256}\n${print.baselinePath}"]
+
+    recordable prints = match listGet prints.observedPrint 0
+        Error _ => []
+        Success _ => [Ui::action ("Record this observation as baseline", "pin", ui::Plain, prints.printBusy == false, Acts::tool RecordBaseline)]
+
+    controls prints = Ui::row (listConcat (listPrepend (Shared::when (prints.printBusy, ui::Progress(label = "", detail = ""))) (Ui::action ("Choose file to inspect", "doc.badge.gearshape", ui::Prominent, prints.printBusy == false, Acts::tool ChooseFingerprint))) (recordable prints))
+
+    baselines prints = Pick::either (length prints.baselines == 0, [Shared::muted "No baseline recorded yet."], mapList (prints.baselines, \item => baseline item))
+
+    (** File integrity: fingerprints of chosen files compared against their recorded baselines. *)
+    export page : Unit -> ui::Node<Action>
+    page () =
+        prints = Watch::prints ()
+        inspect = Ui::section ("Inspect a file", "Local regular files up to 32 MB. Symlink targets and cloud-managed files are excluded. OS files are never repaired or modified.", listConcat [Ui::text prints.printMessage, controls prints] (listConcat (observed prints) (IntegrityDetails::view prints)))
+        Ui::screen ("File integrity", "", [], [Shared::intro ("Local files", "File integrity", "Compare a file with the baseline you recorded. A first baseline does not prove a file is clean."), inspect, Ui::section ("Recorded baselines", "", baselines prints)])
+
+(** The optional assistant page. *)
+module AssistantPage
+    choices assistant = listPrepend (mapList (assistant.configs, \config => Ui::choice (config.configId, Agent::label config))) (Ui::choice ("", "Select a configuration"))
+
+    configuration assistant = Ui::section ("Your deployed model configurations", "Import configurations supplied by your deployment administrator. Model labels are supplied by that file; verify the actual server configuration. Never enter an operator API key. Tokens are discarded on leaving this view.", [
+        Ui::button ("Import model configurations", "square.and.arrow.down", Acts::tool ImportModels),
+        Ui::picker ("Model", choices assistant, assistant.chosenConfig, Acts::set PickModel),
+        ui::Field(label = "End-user JWT (session only)", value = assistant.bearer, prompt = "", secure = true, multiline = false, commit = ui::OnEdit, bind = Acts::set Bearer),
+    ])
+
+    ready assistant = assistant.approved && assistant.chosenConfig != "" && assistant.bearer != "" && assistant.asking == ""
+
+    disclosure assistant = Ui::section ("Disclosure preview — exactly what will be sent", "", [
+        ui::Field(label = "Question", value = assistant.question, prompt = "", secure = false, multiline = true, commit = ui::OnEdit, bind = Acts::set Question),
+        Shared::note "Destination: api.nimblesite.ai and the configured model provider. NIMBLESITE retains conversations and tenant operators may access them. Removing text here does not delete server history. A request may incur a charge; it is never automatically retried.",
+        Ui::toggle ("I approve sending this question to the selected configuration", assistant.approved, Acts::turn Approve),
+        Ui::row (listConcat [Ui::action ("Send question", "paperplane", ui::Prominent, ready assistant, Acts::tool Ask)] (Shared::when (assistant.asking != "", Ui::button ("Cancel", "xmark", Acts::tool CancelAsk)))),
+    ])
+
+    answer assistant = Ui::section ("Assistant response — unverified explanation", "Responses cannot change findings or run actions. Each question starts a new conversation; switching models never forwards prior conversations.", listConcat [Ui::text (Pick::either (assistant.replyText == "", "No request has been sent.", assistant.replyText))] (Shared::when (assistant.aiFailure != "", Shared::danger assistant.aiFailure)))
+
+    enabled assistant = Pick::either (assistant.aiEnabled, [configuration assistant, disclosure assistant, answer assistant], [])
+
+    (** The optional assistant: off by default, it sends only an approved question to the person's chosen model and never runs a tool ([AGENT-CHOICE]). *)
+    export page : Unit -> ui::Node<Action>
+    page () =
+        assistant = Watch::assistant ()
+        access = Ui::section ("Assistant access", "", [Ui::toggle ("Enable optional AI", assistant.aiEnabled, Acts::turn EnableAssistant), Ui::text "This assistant receives only the question you type; it has no access to your device evidence or local tools."])
+        Ui::screen ("Optional assistant", "", [], listConcat [Shared::intro ("Optional · off by default", "NIMBLESITE assistant", "All local investigation features work with AI off."), access] (enabled assistant))

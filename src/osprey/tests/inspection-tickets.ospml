@@ -1,0 +1,23 @@
+// [SECURITY-COLLECTORS-COMPLETIONS]: separate inspections never reuse tickets.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+import vigil::Rules
+
+inspectionTicketsSuite () =
+    test ("a previous signature result cannot authorize a later inspection or hide its verification failure", \() =>
+        first = Verified::verify (Verified::picked ())
+        generation = Snap::generation first
+        verified = Snap::ran (first, "inspect-verify", 0, "", "")
+        finished = Snap::ran (verified, "inspect-entitlements", 0, "{\"com.apple.security.app-sandbox\":true}", "")
+        expect (Facts::get ((Verified::safari finished).facts, "signing"), "valid")
+        expect (Snap::busy finished, false)
+        second = Verified::verify finished
+        expect (Snap::tickets second != Snap::tickets first, true)
+        stale = Snap::step (second, Drive::completed ("scan:${generation}:inspect-verify", "{\"status\":0,\"stderr\":\"\"}"))
+        expect (Snap::tickets stale, "")
+        expect (Doc::write (Snap::store stale), Doc::write (Snap::store second))
+        rejected = Snap::ran (stale, "inspect-verify", 1, "", "signature changed")
+        expect (Facts::get ((Verified::safari rejected).facts, "signing"), "unverified")
+        expect (Rules::key (Verified::safari rejected).rule, "signature-review"))

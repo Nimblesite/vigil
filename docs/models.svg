@@ -1,0 +1,922 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3902 3980" width="3902" height="3980" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
+<defs>
+  <marker id="td-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#60758a"/>
+  </marker>
+  <pattern id="td-grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#0c7bb8" stroke-opacity="0.055" stroke-width="1"/><circle cx="0" cy="0" r="1" fill="#0c7bb8" fill-opacity="0.16"/></pattern>
+  <filter id="td-ambient-shadow" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.34"/></filter>
+  <filter id="td-hover-shadow" x="-35%" y="-35%" width="170%" height="190%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity="0.46"/></filter>
+</defs>
+<rect x="0" y="0" width="3902" height="3980" fill="none"/>
+<rect class="td-blueprint-bg" width="3902" height="3980" fill="#f6f8fc"/><rect width="3902" height="3980" fill="url(#td-grid)"/>
+<g data-edge="Advice:2:Guide:genericArg" data-source="Advice" data-target="Guide"><polyline points="2944,102 3004,102" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="2974" y="98" fill="#3a4a5c" font-size="11" text-anchor="middle">guides</text></g>
+<g data-edge="Flag:0:Area:field" data-source="Flag" data-target="Area"><polyline points="3389,2921 3399,2921 3399,2966 3449,2966" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3399" y="2939.5" fill="#3a4a5c" font-size="11" text-anchor="middle">flagArea</text></g>
+<g data-edge="Flag:1:Evidence:field" data-source="Flag" data-target="Evidence"><polyline points="3389,2895 3399,2895 3399,2703 3449,2703" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3399" y="2795" fill="#3a4a5c" font-size="11" text-anchor="middle">flagged</text></g>
+<g data-edge="Gap:0:Area:field" data-source="Gap" data-target="Area"><polyline points="3389,2805 3399,2805 3399,2966 3449,2966" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3399" y="2881.5" fill="#3a4a5c" font-size="11" text-anchor="middle">gapArea</text></g>
+<g data-edge="Evidence:6:Fact:genericArg" data-source="Evidence" data-target="Fact"><polyline points="3616,2760 3676,2760" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="3646" y="2756" fill="#3a4a5c" font-size="11" text-anchor="middle">facts</text></g>
+<g data-edge="Evidence:7:Rule:field" data-source="Evidence" data-target="Rule"><polyline points="3616,2783 3626,2783 3626,3679 3676,3679" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3626" y="3227" fill="#3a4a5c" font-size="11" text-anchor="middle">rule</text></g>
+<g data-edge="Section:0:Area:field" data-source="Section" data-target="Area"><polyline points="3389,2551 3399,2551 3399,2966 3449,2966" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3399" y="2754.5" fill="#3a4a5c" font-size="11" text-anchor="middle">area</text></g>
+<g data-edge="Section:1:Coverage:field" data-source="Section" data-target="Coverage"><polyline points="3389,2504 3409,2504 3409,2472 3449,2472" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3409" y="2484" fill="#3a4a5c" font-size="11" text-anchor="middle">coverage</text></g>
+<g data-edge="Section:3:Evidence:genericArg" data-source="Section" data-target="Evidence"><polyline points="3389,2527 3399,2527 3399,2703 3449,2703" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="3399" y="2611" fill="#3a4a5c" font-size="11" text-anchor="middle">records</text></g>
+<g data-edge="Finding:1:Area:field" data-source="Finding" data-target="Area"><polyline points="3309.4,3634 3399,3634 3399,2966 3449,2966" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3399" y="3296" fill="#3a4a5c" font-size="11" text-anchor="middle">findingArea</text></g>
+<g data-edge="Finding:2:Rule:field" data-source="Finding" data-target="Rule"><polyline points="3309.4,3679 3676,3679" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3492.7" y="3675" fill="#3a4a5c" font-size="11" text-anchor="middle">findingRule</text></g>
+<g data-edge="Finding:3:Evidence:field" data-source="Finding" data-target="Evidence"><polyline points="3309.4,3611 3399,3611 3399,2703 3449,2703" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3399" y="3153" fill="#3a4a5c" font-size="11" text-anchor="middle">subject</text></g>
+<g data-edge="Finding:4:Status:field" data-source="Finding" data-target="Status"><polyline points="3309.4,3656 3409,3656 3409,3581 3449,3581" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3409" y="3614.5" fill="#3a4a5c" font-size="11" text-anchor="middle">status</text></g>
+<g data-edge="Change:1:Evidence:field" data-source="Change" data-target="Evidence"><polyline points="3389,2368 3399,2368 3399,2703 3449,2703" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3399" y="2531.5" fill="#3a4a5c" font-size="11" text-anchor="middle">changed</text></g>
+<g data-edge="CpeProof:0:CpeTruth:field" data-source="CpeProof" data-target="CpeTruth"><polyline points="2553,60 2563,60 2563,85 2613,85" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2563" y="68.5" fill="#3a4a5c" font-size="11" text-anchor="middle">proofValue</text></g>
+<g data-edge="CpeProof:1:CpeTruth:field" data-source="CpeProof" data-target="CpeTruth"><polyline points="2553,85 2613,85" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2583" y="81" fill="#3a4a5c" font-size="11" text-anchor="middle">proofTrue</text></g>
+<g data-edge="CpeProof:2:CpeTruth:field" data-source="CpeProof" data-target="CpeTruth"><polyline points="2553,110 2563,110 2563,85 2613,85" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2563" y="93.5" fill="#3a4a5c" font-size="11" text-anchor="middle">proofFalse</text></g>
+<g data-edge="SocketScan:7:Evidence:genericArg" data-source="SocketScan" data-target="Evidence"><polyline points="3389,2052 3399,2052 3399,2703 3449,2703" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="3399" y="2373.5" fill="#3a4a5c" font-size="11" text-anchor="middle">found</text></g>
+<g data-edge="PublisherBinding:1:PublisherAuthority:field" data-source="PublisherBinding" data-target="PublisherAuthority"><polyline points="351,310 411,310" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="381" y="306" fill="#3a4a5c" font-size="11" text-anchor="middle">publisherAuthority</text></g>
+<g data-edge="Listing:4:Entry:genericArg" data-source="Listing" data-target="Entry"><polyline points="3388,146 3448,146" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="3418" y="142" fill="#3a4a5c" font-size="11" text-anchor="middle">entries</text></g>
+<g data-edge="Action:0:Tap:variantPayload" data-source="Action" data-target="Tap"><polyline points="2387,597 2397,597 2397,1342 2457,1342" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2397" y="965.5" fill="#3a4a5c" font-size="11" text-anchor="middle">Press.press</text></g>
+<g data-edge="Action:1:Input:variantPayload" data-source="Action" data-target="Input"><polyline points="2387,570 2407,570 2407,676 2462.3333333333335,676" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2407" y="619" fill="#3a4a5c" font-size="11" text-anchor="middle">Edit.edit</text></g>
+<g data-edge="Action:2:Switch:variantPayload" data-source="Action" data-target="Switch"><polyline points="2387,516 2397,516 2397,346 2457,346" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2397" y="427" fill="#3a4a5c" font-size="11" text-anchor="middle">Turn.turn</text></g>
+<g data-edge="Action:3:Column:variantPayload" data-source="Action" data-target="Column"><polyline points="2387,543 2457,543" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2422" y="539" fill="#3a4a5c" font-size="11" text-anchor="middle">Size.size</text></g>
+<g data-edge="Tap:0:Collection:variantPayload" data-source="Tap" data-target="Collection"><polyline points="2772,1301 2782,1301 2782,1025 2832,1025" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2782" y="1159" fill="#3a4a5c" font-size="11" text-anchor="middle">Collecting.collecting</text></g>
+<g data-edge="Tap:1:Decision:variantPayload" data-source="Tap" data-target="Decision"><polyline points="2772,1328 2832,1328" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2802" y="1324" fill="#3a4a5c" font-size="11" text-anchor="middle">Deciding.deciding</text></g>
+<g data-edge="Tap:2:Tool:variantPayload" data-source="Tap" data-target="Tool"><polyline points="2772,1355 2792,1355 2792,1545 2832,1545" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2792" y="1446" fill="#3a4a5c" font-size="11" text-anchor="middle">Using.using</text></g>
+<g data-edge="Tap:3:DemoTap:variantPayload" data-source="Tap" data-target="DemoTap"><polyline points="2772,1382 2782,1382 2782,1752 2832,1752" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2782" y="1563" fill="#3a4a5c" font-size="11" text-anchor="middle">Demoing.demoing</text></g>
+<g data-edge="Tool:7:Area:variantPayload" data-source="Tool" data-target="Area"><polyline points="3389,1631 3399,1631 3399,2966 3449,2966" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3399" y="2294.5" fill="#3a4a5c" font-size="11" text-anchor="middle">OpenWarningAI.aiArea</text></g>
+<g data-edge="Tool:7:Evidence:variantPayload" data-source="Tool" data-target="Evidence"><polyline points="3389,1631 3399,1631 3399,2703 3449,2703" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3399" y="2163" fill="#3a4a5c" font-size="11" text-anchor="middle">OpenWarningAI.aiEvidence</text></g>
+<g data-edge="Input:0:Navigation:variantPayload" data-source="Input" data-target="Navigation"><polyline points="2769.3333333333335,691 2832,691" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2800.666666666667" y="687" fill="#3a4a5c" font-size="11" text-anchor="middle">Moving.moving</text></g>
+<g data-edge="Input:1:Setting:variantPayload" data-source="Input" data-target="Setting"><polyline points="2769.3333333333335,660 2782,660 2782,452 2832,452" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2782" y="552" fill="#3a4a5c" font-size="11" text-anchor="middle">Configuring.configuring</text></g>
+<g data-edge="Focus:0:Area:field" data-source="Focus" data-target="Area"><polyline points="2686,2544 2782,2544 2782,2966 3449,2966" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2782" y="2751" fill="#3a4a5c" font-size="11" text-anchor="middle">focusArea</text></g>
+<g data-edge="Scan:1:Area:genericArg" data-source="Scan" data-target="Area"><polyline points="3301.25,3392 3399,3392 3399,2966 3449,2966" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="3399" y="3175" fill="#3a4a5c" font-size="11" text-anchor="middle">queue</text></g>
+<g data-edge="Scan:3:BulkKind:field" data-source="Scan" data-target="BulkKind"><polyline points="3301.25,3414 3409,3414 3409,3395 3449,3395" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="3409" y="3400.5" fill="#3a4a5c" font-size="11" text-anchor="middle">bulkKind</text></g>
+<g data-edge="Scan:8:Evidence:genericArg" data-source="Scan" data-target="Evidence"><polyline points="3301.25,3369 3399,3369 3399,2703 3449,2703" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="3399" y="3032" fill="#3a4a5c" font-size="11" text-anchor="middle">partial</text></g>
+<g data-edge="Review:0:Finding:genericArg" data-source="Review" data-target="Finding"><polyline points="2717.5,3769 2792,3769 2792,3589 3150.4,3589" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="2792" y="3675" fill="#3a4a5c" font-size="11" text-anchor="middle">findings</text></g>
+<g data-edge="Archive:0:Snapshot:genericArg" data-source="Archive" data-target="Snapshot"><polyline points="2725,2428 2792,2428 2792,2653 2832,2653" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="2792" y="2536.5" fill="#3a4a5c" font-size="11" text-anchor="middle">snapshots</text></g>
+<g data-edge="Prints:0:Baseline:genericArg" data-source="Prints" data-target="Baseline"><polyline points="2756.5,2148 2782,2148 2782,2195 2832,2195" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="2782" y="2167.5" fill="#3a4a5c" font-size="11" text-anchor="middle">baselines</text></g>
+<g data-edge="Prints:1:Baseline:genericArg" data-source="Prints" data-target="Baseline"><polyline points="2756.5,2171 2782,2171 2782,2195 2832,2195" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="2782" y="2179" fill="#3a4a5c" font-size="11" text-anchor="middle">observedPrint</text></g>
+<g data-edge="Prints:2:Baseline:genericArg" data-source="Prints" data-target="Baseline"><polyline points="2756.5,2195 2832,2195" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="2794.25" y="2191" fill="#3a4a5c" font-size="11" text-anchor="middle">comparedPrint</text></g>
+<g data-edge="Assistant:6:AgentConfig:genericArg" data-source="Assistant" data-target="AgentConfig"><polyline points="2729,3269 2782,3269 2782,3058 2832,3058" fill="none" stroke="#60758a" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" stroke-dasharray="3 3"/><text x="2782" y="3159.5" fill="#3a4a5c" font-size="11" text-anchor="middle">configs</text></g>
+<g data-edge="Store:0:Route:field" data-source="Store" data-target="Route"><polyline points="2387,2977 2457,2977" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2422" y="2973" fill="#3a4a5c" font-size="11" text-anchor="middle">route</text></g>
+<g data-edge="Store:1:Focus:field" data-source="Store" data-target="Focus"><polyline points="2387,2910 2427,2910 2427,2531 2543,2531" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2427" y="2716.5" fill="#3a4a5c" font-size="11" text-anchor="middle">focus</text></g>
+<g data-edge="Store:2:Query:field" data-source="Store" data-target="Query"><polyline points="2387,2955 2447,2955 2447,2807 2457,2807" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2447" y="2877" fill="#3a4a5c" font-size="11" text-anchor="middle">query</text></g>
+<g data-edge="Store:3:Activity:field" data-source="Store" data-target="Activity"><polyline points="2387,3110 2397,3110 2397,3892 2457,3892" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2397" y="3497" fill="#3a4a5c" font-size="11" text-anchor="middle">activity</text></g>
+<g data-edge="Store:4:Scan:field" data-source="Store" data-target="Scan"><polyline points="2387,3066 2417,3066 2417,3630 2782,3630 2782,3302 3095.25,3302" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2599.5" y="3626" fill="#3a4a5c" font-size="11" text-anchor="middle">scan</text></g>
+<g data-edge="Store:5:Review:field" data-source="Store" data-target="Review"><polyline points="2387,3088 2407,3088 2407,3722 2511.5,3722" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2407" y="3401" fill="#3a4a5c" font-size="11" text-anchor="middle">review</text></g>
+<g data-edge="Store:6:Archive:field" data-source="Store" data-target="Archive"><polyline points="2387,2888 2417,2888 2417,2403 2504,2403" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2417" y="2641.5" fill="#3a4a5c" font-size="11" text-anchor="middle">archive</text></g>
+<g data-edge="Store:7:Prints:field" data-source="Store" data-target="Prints"><polyline points="2387,2844 2397,2844 2397,2148 2503.5,2148" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2397" y="2492" fill="#3a4a5c" font-size="11" text-anchor="middle">prints</text></g>
+<g data-edge="Store:8:Assistant:field" data-source="Store" data-target="Assistant"><polyline points="2387,2999 2447,2999 2447,3179 2500,3179" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2447" y="3085" fill="#3a4a5c" font-size="11" text-anchor="middle">assistant</text></g>
+<g data-edge="Store:9:Demo:field" data-source="Store" data-target="Demo"><polyline points="2387,3021 2437,3021 2437,3412 2457,3412" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2437" y="3212.5" fill="#3a4a5c" font-size="11" text-anchor="middle">demo</text></g>
+<g data-edge="Store:10:Phone:field" data-source="Store" data-target="Phone"><polyline points="2387,3044 2427,3044 2427,3572 2457,3572" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2427" y="3304" fill="#3a4a5c" font-size="11" text-anchor="middle">phone</text></g>
+<g data-edge="Store:11:Clock:field" data-source="Store" data-target="Clock"><polyline points="2387,2866 2407,2866 2407,2286 2457,2286" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2407" y="2572" fill="#3a4a5c" font-size="11" text-anchor="middle">clock</text></g>
+<g data-edge="Store:12:Columns:field" data-source="Store" data-target="Columns"><polyline points="2387,2933 2437,2933 2437,2648 2457,2648" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="2437" y="2786.5" fill="#3a4a5c" font-size="11" text-anchor="middle">columns</text></g>
+<g data-edge="SourceDefinition:0:PackageSourceKind:field" data-source="SourceDefinition" data-target="PackageSourceKind"><polyline points="1911,329 1921,329 1921,346 1971,346" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="1921" y="333.5" fill="#3a4a5c" font-size="11" text-anchor="middle">definitionProvider</text></g>
+<g data-edge="SourceCheck:0:PackageSourceKind:field" data-source="SourceCheck" data-target="PackageSourceKind"><polyline points="1911,552 1921,552 1921,346 1971,346" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="1921" y="445" fill="#3a4a5c" font-size="11" text-anchor="middle">checkProvider</text></g>
+<g data-edge="SourceCheck:5:SourceCheckState:field" data-source="SourceCheck" data-target="SourceCheckState"><polyline points="1911,575 1971,575" fill="none" stroke="#60758a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#td-arrow)" /><text x="1941" y="571" fill="#3a4a5c" font-size="11" text-anchor="middle">checkState</text></g>
+<g data-decl="Guide" class="td-node" data-kind="record" data-x="3005" data-y="63" data-width="180" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="3005" y="63" width="180" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3005" y="63" width="180" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3005" y="95.2" width="180" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3005" y="63" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3015" y="84.64999999999999" fill="#0b1326" font-weight="600">Guide</text>
+  
+  <g data-row-index="0" data-row-y="97.2" data-row-height="21.2"><line x1="3005" y1="97.2" x2="3185" y2="97.2" stroke="#d8e0eb" stroke-width="1"/><text x="3015" y="112.35" fill="#26384d">guideTitle: String</text></g>
+<g data-row-index="1" data-row-y="118.4" data-row-height="21.2"><line x1="3005" y1="118.4" x2="3185" y2="118.4" stroke="#d8e0eb" stroke-width="1"/><text x="3015" y="133.55" fill="#26384d">guideAddress: String</text></g>
+</g>
+<g data-decl="Advice" class="td-node" data-kind="record" data-x="2770" data-y="28" data-width="173" data-height="98" filter="url(#td-ambient-shadow)">
+  <rect x="2770" y="28" width="173" height="98" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2770" y="28" width="173" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2770" y="60.2" width="173" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2770" y="28" width="4" height="98" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2780" y="49.65" fill="#0b1326" font-weight="600">Advice</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="2770" y1="62.2" x2="2943" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="2780" y="77.35" fill="#26384d">risk: String</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="2770" y1="83.4" x2="2943" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="2780" y="98.55" fill="#26384d">remedy: String</text></g>
+<g data-row-index="2" data-row-y="104.60000000000001" data-row-height="21.2"><line x1="2770" y1="104.60000000000001" x2="2943" y2="104.60000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="2780" y="119.75" fill="#26384d">guides: List&lt;Guide&gt;</text></g>
+</g>
+<g data-decl="Flag" class="td-node" data-kind="record" data-x="3231" data-y="2869" data-width="157" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="3231" y="2869" width="157" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3231" y="2869" width="157" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3231" y="2901.2" width="157" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3231" y="2869" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3241" y="2890.65" fill="#0b1326" font-weight="600">Flag</text>
+  
+  <g data-row-index="0" data-row-y="2903.2" data-row-height="21.2"><line x1="3231" y1="2903.2" x2="3388" y2="2903.2" stroke="#d8e0eb" stroke-width="1"/><text x="3241" y="2918.35" fill="#26384d">flagArea: Area</text></g>
+<g data-row-index="1" data-row-y="2924.4" data-row-height="21.2"><line x1="3231" y1="2924.4" x2="3388" y2="2924.4" stroke="#d8e0eb" stroke-width="1"/><text x="3241" y="2939.55" fill="#26384d">flagged: Evidence</text></g>
+</g>
+<g data-decl="Gap" class="td-node" data-kind="record" data-x="3239" data-y="2731" data-width="149" data-height="98" filter="url(#td-ambient-shadow)">
+  <rect x="3239" y="2731" width="149" height="98" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3239" y="2731" width="149" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3239" y="2763.2" width="149" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3239" y="2731" width="4" height="98" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3249" y="2752.65" fill="#0b1326" font-weight="600">Gap</text>
+  
+  <g data-row-index="0" data-row-y="2765.2" data-row-height="21.2"><line x1="3239" y1="2765.2" x2="3388" y2="2765.2" stroke="#d8e0eb" stroke-width="1"/><text x="3249" y="2780.35" fill="#26384d">gapArea: Area</text></g>
+<g data-row-index="1" data-row-y="2786.4" data-row-height="21.2"><line x1="3239" y1="2786.4" x2="3388" y2="2786.4" stroke="#d8e0eb" stroke-width="1"/><text x="3249" y="2801.55" fill="#26384d">gapState: String</text></g>
+<g data-row-index="2" data-row-y="2807.6" data-row-height="21.2"><line x1="3239" y1="2807.6" x2="3388" y2="2807.6" stroke="#d8e0eb" stroke-width="1"/><text x="3249" y="2822.75" fill="#26384d">gapHeld: Bool</text></g>
+</g>
+<g data-decl="BulkKind" class="td-node" data-kind="union" data-x="3450" data-y="3327" data-width="134" data-height="135" filter="url(#td-ambient-shadow)">
+  <rect x="3450" y="3327" width="134" height="135" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3450" y="3327" width="134" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="3450" y="3375.2" width="134" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="3450" y="3327" width="4" height="135" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="3460" y="3348.65" fill="#0b1326" font-weight="600">union BulkKind</text>
+  <text x="3517" y="3371.7999999999997" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="3450" y1="3377.2" x2="3584" y2="3377.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="3377.2" data-row-height="21.2"><line x1="3450" y1="3377.2" x2="3584" y2="3377.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3392.35" fill="#26384d">◇ NoBulk</text></g>
+<g data-row-index="1" data-row-y="3398.4" data-row-height="21.2"><line x1="3450" y1="3398.4" x2="3584" y2="3398.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3413.55" fill="#26384d">◇ DirectoryBulk</text></g>
+<g data-row-index="2" data-row-y="3419.6" data-row-height="21.2"><line x1="3450" y1="3419.6" x2="3584" y2="3419.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3434.75" fill="#26384d">◇ PlistBulk</text></g>
+<g data-row-index="3" data-row-y="3440.8" data-row-height="21.2"><line x1="3450" y1="3440.8" x2="3584" y2="3440.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3455.9500000000003" fill="#26384d">◇ TextBulk</text></g>
+</g>
+<g data-decl="Incoming" class="td-node" data-kind="union" data-x="802" data-y="236" data-width="773" data-height="135" filter="url(#td-ambient-shadow)">
+  <rect x="802" y="236" width="773" height="135" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="802" y="236" width="773" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="802" y="284.2" width="773" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="802" y="236" width="4" height="135" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="812" y="257.65" fill="#0b1326" font-weight="600">union Incoming</text>
+  <text x="1188.5" y="280.8" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="802" y1="286.2" x2="1575" y2="286.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="286.2" data-row-height="21.2"><line x1="802" y1="286.2" x2="1575" y2="286.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="812" y="301.35" fill="#26384d">◇ Control { controlRegion: String, controlRevision: Int, controlOrdinal: Int, controlValue: Json }</text></g>
+<g data-row-index="1" data-row-y="307.4" data-row-height="21.2"><line x1="802" y1="307.4" x2="1575" y2="307.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="812" y="322.55" fill="#26384d">◇ Finished { doneTicket: String, doneOk: Bool, donePayload: String }</text></g>
+<g data-row-index="2" data-row-y="328.6" data-row-height="21.2"><line x1="802" y1="328.6" x2="1575" y2="328.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="812" y="343.75000000000006" fill="#26384d">◇ Lifecycle { phaseName: String }</text></g>
+<g data-row-index="3" data-row-y="349.8" data-row-height="21.2"><line x1="802" y1="349.8" x2="1575" y2="349.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="812" y="364.95000000000005" fill="#26384d">◇ Tick { tickElapsed: Float }</text></g>
+</g>
+<g data-decl="Snapshot" class="td-node" data-kind="record" data-x="2833" data-y="2614" data-width="180" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="2833" y="2614" width="180" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2833" y="2614" width="180" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2833" y="2646.2" width="180" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2833" y="2614" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2843" y="2635.65" fill="#0b1326" font-weight="600">Snapshot</text>
+  
+  <g data-row-index="0" data-row-y="2648.2" data-row-height="21.2"><line x1="2833" y1="2648.2" x2="3013" y2="2648.2" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="2663.35" fill="#26384d">snapshotName: String</text></g>
+<g data-row-index="1" data-row-y="2669.4" data-row-height="21.2"><line x1="2833" y1="2669.4" x2="3013" y2="2669.4" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="2684.55" fill="#26384d">created: Int</text></g>
+</g>
+<g data-decl="ProductIdentity" class="td-node" data-kind="record" data-x="1203" data-y="28" data-width="204" data-height="98" filter="url(#td-ambient-shadow)">
+  <rect x="1203" y="28" width="204" height="98" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="1203" y="28" width="204" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1203" y="60.2" width="204" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1203" y="28" width="4" height="98" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="1213" y="49.65" fill="#0b1326" font-weight="600">ProductIdentity</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="1203" y1="62.2" x2="1407" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="1213" y="77.35" fill="#26384d">identityBundle: String</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="1203" y1="83.4" x2="1407" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="1213" y="98.55" fill="#26384d">identityVendor: String</text></g>
+<g data-row-index="2" data-row-y="104.60000000000001" data-row-height="21.2"><line x1="1203" y1="104.60000000000001" x2="1407" y2="104.60000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="1213" y="119.75" fill="#26384d">identityProduct: String</text></g>
+</g>
+<g data-decl="Specimen" class="td-node" data-kind="record" data-x="2138" data-y="28" data-width="212" data-height="183" filter="url(#td-ambient-shadow)">
+  <rect x="2138" y="28" width="212" height="183" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2138" y="28" width="212" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2138" y="60.2" width="212" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2138" y="28" width="4" height="183" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2148" y="49.65" fill="#0b1326" font-weight="600">Specimen</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="2138" y1="62.2" x2="2350" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="2148" y="77.35" fill="#26384d">specimenKey: String</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="2138" y1="83.4" x2="2350" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="2148" y="98.55" fill="#26384d">specimenTitle: String</text></g>
+<g data-row-index="2" data-row-y="104.60000000000001" data-row-height="21.2"><line x1="2138" y1="104.60000000000001" x2="2350" y2="104.60000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="2148" y="119.75" fill="#26384d">specimenApp: String</text></g>
+<g data-row-index="3" data-row-y="125.80000000000001" data-row-height="21.2"><line x1="2138" y1="125.80000000000001" x2="2350" y2="125.80000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="2148" y="140.95000000000002" fill="#26384d">specimenSymbol: String</text></g>
+<g data-row-index="4" data-row-y="147" data-row-height="21.2"><line x1="2138" y1="147" x2="2350" y2="147" stroke="#d8e0eb" stroke-width="1"/><text x="2148" y="162.15" fill="#26384d">specimenSeverity: String</text></g>
+<g data-row-index="5" data-row-y="168.20000000000002" data-row-height="21.2"><line x1="2138" y1="168.20000000000002" x2="2350" y2="168.20000000000002" stroke="#d8e0eb" stroke-width="1"/><text x="2148" y="183.35000000000002" fill="#26384d">specimenDetail: String</text></g>
+<g data-row-index="6" data-row-y="189.4" data-row-height="21.2"><line x1="2138" y1="189.4" x2="2350" y2="189.4" stroke="#d8e0eb" stroke-width="1"/><text x="2148" y="204.55" fill="#26384d">specimenEvidence: String</text></g>
+</g>
+<g data-decl="Area" class="td-node" data-kind="union" data-x="3450" data-y="2845" data-width="110" data-height="241" filter="url(#td-ambient-shadow)">
+  <rect x="3450" y="2845" width="110" height="241" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3450" y="2845" width="110" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="3450" y="2893.2" width="110" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="3450" y="2845" width="4" height="241" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="3460" y="2866.65" fill="#0b1326" font-weight="600">union Area</text>
+  <text x="3505" y="2889.7999999999997" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="3450" y1="2895.2" x2="3560" y2="2895.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="2895.2" data-row-height="21.2"><line x1="3450" y1="2895.2" x2="3560" y2="2895.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2910.35" fill="#26384d">◇ Apps</text></g>
+<g data-row-index="1" data-row-y="2916.4" data-row-height="21.2"><line x1="3450" y1="2916.4" x2="3560" y2="2916.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2931.55" fill="#26384d">◇ Processes</text></g>
+<g data-row-index="2" data-row-y="2937.6" data-row-height="21.2"><line x1="3450" y1="2937.6" x2="3560" y2="2937.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2952.75" fill="#26384d">◇ Startup</text></g>
+<g data-row-index="3" data-row-y="2958.8" data-row-height="21.2"><line x1="3450" y1="2958.8" x2="3560" y2="2958.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2973.9500000000003" fill="#26384d">◇ Files</text></g>
+<g data-row-index="4" data-row-y="2980" data-row-height="21.2"><line x1="3450" y1="2980" x2="3560" y2="2980" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2995.15" fill="#26384d">◇ Protection</text></g>
+<g data-row-index="5" data-row-y="3001.2" data-row-height="21.2"><line x1="3450" y1="3001.2" x2="3560" y2="3001.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3016.35" fill="#26384d">◇ Packages</text></g>
+<g data-row-index="6" data-row-y="3022.4" data-row-height="21.2"><line x1="3450" y1="3022.4" x2="3560" y2="3022.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3037.55" fill="#26384d">◇ Network</text></g>
+<g data-row-index="7" data-row-y="3043.6" data-row-height="21.2"><line x1="3450" y1="3043.6" x2="3560" y2="3043.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3058.75" fill="#26384d">◇ Permissions</text></g>
+<g data-row-index="8" data-row-y="3064.8" data-row-height="21.2"><line x1="3450" y1="3064.8" x2="3560" y2="3064.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3079.9500000000003" fill="#26384d">◇ Advisories</text></g>
+</g>
+<g data-decl="Coverage" class="td-node" data-kind="union" data-x="3450" data-y="2383" data-width="134" data-height="178" filter="url(#td-ambient-shadow)">
+  <rect x="3450" y="2383" width="134" height="178" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3450" y="2383" width="134" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="3450" y="2431.2" width="134" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="3450" y="2383" width="4" height="178" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="3460" y="2404.65" fill="#0b1326" font-weight="600">union Coverage</text>
+  <text x="3517" y="2427.7999999999997" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="3450" y1="2433.2" x2="3584" y2="2433.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="2433.2" data-row-height="21.2"><line x1="3450" y1="2433.2" x2="3584" y2="2433.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2448.35" fill="#26384d">◇ Available</text></g>
+<g data-row-index="1" data-row-y="2454.4" data-row-height="21.2"><line x1="3450" y1="2454.4" x2="3584" y2="2454.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2469.55" fill="#26384d">◇ Partial</text></g>
+<g data-row-index="2" data-row-y="2475.6" data-row-height="21.2"><line x1="3450" y1="2475.6" x2="3584" y2="2475.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2490.75" fill="#26384d">◇ Denied</text></g>
+<g data-row-index="3" data-row-y="2496.8" data-row-height="21.2"><line x1="3450" y1="2496.8" x2="3584" y2="2496.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2511.9500000000003" fill="#26384d">◇ Unsupported</text></g>
+<g data-row-index="4" data-row-y="2518" data-row-height="21.2"><line x1="3450" y1="2518" x2="3584" y2="2518" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2533.15" fill="#26384d">◇ Failed</text></g>
+<g data-row-index="5" data-row-y="2539.2" data-row-height="21.2"><line x1="3450" y1="2539.2" x2="3584" y2="2539.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="2554.35" fill="#26384d">◇ Stale</text></g>
+</g>
+<g data-decl="Rule" class="td-node" data-kind="union" data-x="3677" data-y="3547" data-width="196" data-height="263" filter="url(#td-ambient-shadow)">
+  <rect x="3677" y="3547" width="196" height="263" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3677" y="3547" width="196" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="3677" y="3595.2" width="196" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="3677" y="3547" width="4" height="263" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="3687" y="3568.65" fill="#0b1326" font-weight="600">union Rule</text>
+  <text x="3775" y="3591.7999999999997" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="3677" y1="3597.2" x2="3873" y2="3597.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="3597.2" data-row-height="21.2"><line x1="3677" y1="3597.2" x2="3873" y2="3597.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3687" y="3612.35" fill="#26384d">◇ Information</text></g>
+<g data-row-index="1" data-row-y="3618.4" data-row-height="21.2"><line x1="3677" y1="3618.4" x2="3873" y2="3618.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3687" y="3633.55" fill="#26384d">◇ SignatureReview</text></g>
+<g data-row-index="2" data-row-y="3639.6" data-row-height="21.2"><line x1="3677" y1="3639.6" x2="3873" y2="3639.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3687" y="3654.75" fill="#26384d">◇ SandboxExposure</text></g>
+<g data-row-index="3" data-row-y="3660.8" data-row-height="21.2"><line x1="3677" y1="3660.8" x2="3873" y2="3660.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3687" y="3675.9500000000003" fill="#26384d">◇ HiddenStartup</text></g>
+<g data-row-index="4" data-row-y="3682" data-row-height="21.2"><line x1="3677" y1="3682" x2="3873" y2="3682" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3687" y="3697.15" fill="#26384d">◇ ProtectionDisabled</text></g>
+<g data-row-index="5" data-row-y="3703.2" data-row-height="21.2"><line x1="3677" y1="3703.2" x2="3873" y2="3703.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3687" y="3718.35" fill="#26384d">◇ PackageVulnerability</text></g>
+<g data-row-index="6" data-row-y="3724.4" data-row-height="21.2"><line x1="3677" y1="3724.4" x2="3873" y2="3724.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3687" y="3739.55" fill="#26384d">◇ PackageCheckIncomplete</text></g>
+<g data-row-index="7" data-row-y="3745.6" data-row-height="21.2"><line x1="3677" y1="3745.6" x2="3873" y2="3745.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3687" y="3760.75" fill="#26384d">◇ AppVulnerability</text></g>
+<g data-row-index="8" data-row-y="3766.8" data-row-height="21.2"><line x1="3677" y1="3766.8" x2="3873" y2="3766.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3687" y="3781.9500000000003" fill="#26384d">◇ KnownExploited</text></g>
+<g data-row-index="9" data-row-y="3788" data-row-height="21.2"><line x1="3677" y1="3788" x2="3873" y2="3788" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3687" y="3803.15" fill="#26384d">◇ Unassessed</text></g>
+</g>
+<g data-decl="Status" class="td-node" data-kind="union" data-x="3450" data-y="3502" data-width="126" data-height="157" filter="url(#td-ambient-shadow)">
+  <rect x="3450" y="3502" width="126" height="157" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3450" y="3502" width="126" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="3450" y="3550.2" width="126" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="3450" y="3502" width="4" height="157" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="3460" y="3523.65" fill="#0b1326" font-weight="600">union Status</text>
+  <text x="3513" y="3546.7999999999997" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="3450" y1="3552.2" x2="3576" y2="3552.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="3552.2" data-row-height="21.2"><line x1="3450" y1="3552.2" x2="3576" y2="3552.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3567.35" fill="#26384d">◇ Fresh</text></g>
+<g data-row-index="1" data-row-y="3573.4" data-row-height="21.2"><line x1="3450" y1="3573.4" x2="3576" y2="3573.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3588.55" fill="#26384d">◇ Acknowledged</text></g>
+<g data-row-index="2" data-row-y="3594.6" data-row-height="21.2"><line x1="3450" y1="3594.6" x2="3576" y2="3594.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3609.75" fill="#26384d">◇ Investigating</text></g>
+<g data-row-index="3" data-row-y="3615.8" data-row-height="21.2"><line x1="3450" y1="3615.8" x2="3576" y2="3615.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3630.9500000000003" fill="#26384d">◇ Resolved</text></g>
+<g data-row-index="4" data-row-y="3637" data-row-height="21.2"><line x1="3450" y1="3637" x2="3576" y2="3637" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="3460" y="3652.15" fill="#26384d">◇ Suppressed</text></g>
+</g>
+<g data-decl="Fact" class="td-node" data-kind="record" data-x="3677" data-y="2721" data-width="157" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="3677" y="2721" width="157" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3677" y="2721" width="157" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3677" y="2753.2" width="157" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3677" y="2721" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3687" y="2742.65" fill="#0b1326" font-weight="600">Fact</text>
+  
+  <g data-row-index="0" data-row-y="2755.2" data-row-height="21.2"><line x1="3677" y1="2755.2" x2="3834" y2="2755.2" stroke="#d8e0eb" stroke-width="1"/><text x="3687" y="2770.35" fill="#26384d">factKey: String</text></g>
+<g data-row-index="1" data-row-y="2776.4" data-row-height="21.2"><line x1="3677" y1="2776.4" x2="3834" y2="2776.4" stroke="#d8e0eb" stroke-width="1"/><text x="3687" y="2791.55" fill="#26384d">factValue: String</text></g>
+</g>
+<g data-decl="Evidence" class="td-node" data-kind="record" data-x="3450" data-y="2601" data-width="165" data-height="204" filter="url(#td-ambient-shadow)">
+  <rect x="3450" y="2601" width="165" height="204" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3450" y="2601" width="165" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3450" y="2633.2" width="165" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3450" y="2601" width="4" height="204" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3460" y="2622.65" fill="#0b1326" font-weight="600">Evidence</text>
+  
+  <g data-row-index="0" data-row-y="2635.2" data-row-height="21.2"><line x1="3450" y1="2635.2" x2="3615" y2="2635.2" stroke="#d8e0eb" stroke-width="1"/><text x="3460" y="2650.35" fill="#26384d">evidenceId: String</text></g>
+<g data-row-index="1" data-row-y="2656.4" data-row-height="21.2"><line x1="3450" y1="2656.4" x2="3615" y2="2656.4" stroke="#d8e0eb" stroke-width="1"/><text x="3460" y="2671.55" fill="#26384d">heading: String</text></g>
+<g data-row-index="2" data-row-y="2677.6" data-row-height="21.2"><line x1="3450" y1="2677.6" x2="3615" y2="2677.6" stroke="#d8e0eb" stroke-width="1"/><text x="3460" y="2692.75" fill="#26384d">summary: String</text></g>
+<g data-row-index="3" data-row-y="2698.8" data-row-height="21.2"><line x1="3450" y1="2698.8" x2="3615" y2="2698.8" stroke="#d8e0eb" stroke-width="1"/><text x="3460" y="2713.9500000000003" fill="#26384d">path: String</text></g>
+<g data-row-index="4" data-row-y="2720" data-row-height="21.2"><line x1="3450" y1="2720" x2="3615" y2="2720" stroke="#d8e0eb" stroke-width="1"/><text x="3460" y="2735.15" fill="#26384d">source: String</text></g>
+<g data-row-index="5" data-row-y="2741.2" data-row-height="21.2"><line x1="3450" y1="2741.2" x2="3615" y2="2741.2" stroke="#d8e0eb" stroke-width="1"/><text x="3460" y="2756.35" fill="#26384d">observed: Int</text></g>
+<g data-row-index="6" data-row-y="2762.4" data-row-height="21.2"><line x1="3450" y1="2762.4" x2="3615" y2="2762.4" stroke="#d8e0eb" stroke-width="1"/><text x="3460" y="2777.55" fill="#26384d">facts: List&lt;Fact&gt;</text></g>
+<g data-row-index="7" data-row-y="2783.6" data-row-height="21.2"><line x1="3450" y1="2783.6" x2="3615" y2="2783.6" stroke="#d8e0eb" stroke-width="1"/><text x="3460" y="2798.75" fill="#26384d">rule: Rule</text></g>
+</g>
+<g data-decl="Section" class="td-node" data-kind="record" data-x="3184" data-y="2433" data-width="204" data-height="141" filter="url(#td-ambient-shadow)">
+  <rect x="3184" y="2433" width="204" height="141" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3184" y="2433" width="204" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3184" y="2465.2" width="204" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3184" y="2433" width="4" height="141" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3194" y="2454.65" fill="#0b1326" font-weight="600">Section</text>
+  
+  <g data-row-index="0" data-row-y="2467.2" data-row-height="21.2"><line x1="3184" y1="2467.2" x2="3388" y2="2467.2" stroke="#d8e0eb" stroke-width="1"/><text x="3194" y="2482.35" fill="#26384d">area: Area</text></g>
+<g data-row-index="1" data-row-y="2488.4" data-row-height="21.2"><line x1="3184" y1="2488.4" x2="3388" y2="2488.4" stroke="#d8e0eb" stroke-width="1"/><text x="3194" y="2503.55" fill="#26384d">coverage: Coverage</text></g>
+<g data-row-index="2" data-row-y="2509.6" data-row-height="21.2"><line x1="3184" y1="2509.6" x2="3388" y2="2509.6" stroke="#d8e0eb" stroke-width="1"/><text x="3194" y="2524.75" fill="#26384d">reason: String</text></g>
+<g data-row-index="3" data-row-y="2530.8" data-row-height="21.2"><line x1="3184" y1="2530.8" x2="3388" y2="2530.8" stroke="#d8e0eb" stroke-width="1"/><text x="3194" y="2545.9500000000003" fill="#26384d">records: List&lt;Evidence&gt;</text></g>
+<g data-row-index="4" data-row-y="2552" data-row-height="21.2"><line x1="3184" y1="2552" x2="3388" y2="2552" stroke="#d8e0eb" stroke-width="1"/><text x="3194" y="2567.15" fill="#26384d">collected: Int</text></g>
+</g>
+<g data-decl="Finding" class="td-node" data-kind="record" data-x="3151.4" data-y="3476" data-width="157" data-height="225" filter="url(#td-ambient-shadow)">
+  <rect x="3151.4" y="3476" width="157" height="225" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3151.4" y="3476" width="157" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3151.4" y="3508.2" width="157" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3151.4" y="3476" width="4" height="225" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3161.4" y="3497.65" fill="#0b1326" font-weight="600">Finding</text>
+  
+  <g data-row-index="0" data-row-y="3510.2" data-row-height="21.2"><line x1="3151.4" y1="3510.2" x2="3308.4" y2="3510.2" stroke="#d8e0eb" stroke-width="1"/><text x="3161.4" y="3525.35" fill="#26384d">findingId: String</text></g>
+<g data-row-index="1" data-row-y="3531.4" data-row-height="21.2"><line x1="3151.4" y1="3531.4" x2="3308.4" y2="3531.4" stroke="#d8e0eb" stroke-width="1"/><text x="3161.4" y="3546.55" fill="#26384d">findingArea: Area</text></g>
+<g data-row-index="2" data-row-y="3552.6" data-row-height="21.2"><line x1="3151.4" y1="3552.6" x2="3308.4" y2="3552.6" stroke="#d8e0eb" stroke-width="1"/><text x="3161.4" y="3567.75" fill="#26384d">findingRule: Rule</text></g>
+<g data-row-index="3" data-row-y="3573.8" data-row-height="21.2"><line x1="3151.4" y1="3573.8" x2="3308.4" y2="3573.8" stroke="#d8e0eb" stroke-width="1"/><text x="3161.4" y="3588.9500000000003" fill="#26384d">subject: Evidence</text></g>
+<g data-row-index="4" data-row-y="3595" data-row-height="21.2"><line x1="3151.4" y1="3595" x2="3308.4" y2="3595" stroke="#d8e0eb" stroke-width="1"/><text x="3161.4" y="3610.15" fill="#26384d">status: Status</text></g>
+<g data-row-index="5" data-row-y="3616.2" data-row-height="21.2"><line x1="3151.4" y1="3616.2" x2="3308.4" y2="3616.2" stroke="#d8e0eb" stroke-width="1"/><text x="3161.4" y="3631.35" fill="#26384d">firstSeen: Int</text></g>
+<g data-row-index="6" data-row-y="3637.4" data-row-height="21.2"><line x1="3151.4" y1="3637.4" x2="3308.4" y2="3637.4" stroke="#d8e0eb" stroke-width="1"/><text x="3161.4" y="3652.55" fill="#26384d">lastSeen: Int</text></g>
+<g data-row-index="7" data-row-y="3658.6" data-row-height="21.2"><line x1="3151.4" y1="3658.6" x2="3308.4" y2="3658.6" stroke="#d8e0eb" stroke-width="1"/><text x="3161.4" y="3673.75" fill="#26384d">note: String</text></g>
+<g data-row-index="8" data-row-y="3679.8" data-row-height="21.2"><line x1="3151.4" y1="3679.8" x2="3308.4" y2="3679.8" stroke="#d8e0eb" stroke-width="1"/><text x="3161.4" y="3694.9500000000003" fill="#26384d">expires: Int</text></g>
+</g>
+<g data-decl="Baseline" class="td-node" data-kind="record" data-x="2833" data-y="2114" data-width="180" data-height="162" filter="url(#td-ambient-shadow)">
+  <rect x="2833" y="2114" width="180" height="162" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2833" y="2114" width="180" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2833" y="2146.2" width="180" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2833" y="2114" width="4" height="162" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2843" y="2135.65" fill="#0b1326" font-weight="600">Baseline</text>
+  
+  <g data-row-index="0" data-row-y="2148.2" data-row-height="21.2"><line x1="2833" y1="2148.2" x2="3013" y2="2148.2" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="2163.35" fill="#26384d">baselinePath: String</text></g>
+<g data-row-index="1" data-row-y="2169.4" data-row-height="21.2"><line x1="2833" y1="2169.4" x2="3013" y2="2169.4" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="2184.55" fill="#26384d">sha256: String</text></g>
+<g data-row-index="2" data-row-y="2190.6" data-row-height="21.2"><line x1="2833" y1="2190.6" x2="3013" y2="2190.6" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="2205.75" fill="#26384d">bytes: Int</text></g>
+<g data-row-index="3" data-row-y="2211.8" data-row-height="21.2"><line x1="2833" y1="2211.8" x2="3013" y2="2211.8" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="2226.9500000000003" fill="#26384d">device: Int</text></g>
+<g data-row-index="4" data-row-y="2233" data-row-height="21.2"><line x1="2833" y1="2233" x2="3013" y2="2233" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="2248.15" fill="#26384d">inode: Int</text></g>
+<g data-row-index="5" data-row-y="2254.2" data-row-height="21.2"><line x1="2833" y1="2254.2" x2="3013" y2="2254.2" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="2269.35" fill="#26384d">recorded: Int</text></g>
+</g>
+<g data-decl="AgentConfig" class="td-node" data-kind="record" data-x="2833" data-y="2987" data-width="180" data-height="141" filter="url(#td-ambient-shadow)">
+  <rect x="2833" y="2987" width="180" height="141" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2833" y="2987" width="180" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2833" y="3019.2" width="180" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2833" y="2987" width="4" height="141" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2843" y="3008.65" fill="#0b1326" font-weight="600">AgentConfig</text>
+  
+  <g data-row-index="0" data-row-y="3021.2" data-row-height="21.2"><line x1="2833" y1="3021.2" x2="3013" y2="3021.2" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="3036.35" fill="#26384d">configName: String</text></g>
+<g data-row-index="1" data-row-y="3042.4" data-row-height="21.2"><line x1="2833" y1="3042.4" x2="3013" y2="3042.4" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="3057.55" fill="#26384d">provider: String</text></g>
+<g data-row-index="2" data-row-y="3063.6" data-row-height="21.2"><line x1="2833" y1="3063.6" x2="3013" y2="3063.6" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="3078.75" fill="#26384d">model: String</text></g>
+<g data-row-index="3" data-row-y="3084.8" data-row-height="21.2"><line x1="2833" y1="3084.8" x2="3013" y2="3084.8" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="3099.9500000000003" fill="#26384d">configId: String</text></g>
+<g data-row-index="4" data-row-y="3106" data-row-height="21.2"><line x1="2833" y1="3106" x2="3013" y2="3106" stroke="#d8e0eb" stroke-width="1"/><text x="2843" y="3121.15" fill="#26384d">contractHash: String</text></g>
+</g>
+<g data-decl="Change" class="td-node" data-kind="record" data-x="3223" data-y="2316" data-width="165" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="3223" y="2316" width="165" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3223" y="2316" width="165" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3223" y="2348.2" width="165" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3223" y="2316" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3233" y="2337.65" fill="#0b1326" font-weight="600">Change</text>
+  
+  <g data-row-index="0" data-row-y="2350.2" data-row-height="21.2"><line x1="3223" y1="2350.2" x2="3388" y2="2350.2" stroke="#d8e0eb" stroke-width="1"/><text x="3233" y="2365.35" fill="#26384d">changeKind: String</text></g>
+<g data-row-index="1" data-row-y="2371.4" data-row-height="21.2"><line x1="3223" y1="2371.4" x2="3388" y2="2371.4" stroke="#d8e0eb" stroke-width="1"/><text x="3233" y="2386.55" fill="#26384d">changed: Evidence</text></g>
+</g>
+<g data-decl="CpeTruth" class="td-node" data-kind="union" data-x="2614" data-y="28" data-width="134" data-height="114" filter="url(#td-ambient-shadow)">
+  <rect x="2614" y="28" width="134" height="114" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2614" y="28" width="134" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2614" y="76.2" width="134" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2614" y="28" width="4" height="114" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2624" y="49.65" fill="#0b1326" font-weight="600">union CpeTruth</text>
+  <text x="2681" y="72.8" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2614" y1="78.2" x2="2748" y2="78.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="78.2" data-row-height="21.2"><line x1="2614" y1="78.2" x2="2748" y2="78.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2624" y="93.35" fill="#26384d">◇ CpeTrue</text></g>
+<g data-row-index="1" data-row-y="99.4" data-row-height="21.2"><line x1="2614" y1="99.4" x2="2748" y2="99.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2624" y="114.55" fill="#26384d">◇ CpeFalse</text></g>
+<g data-row-index="2" data-row-y="120.60000000000001" data-row-height="21.2"><line x1="2614" y1="120.60000000000001" x2="2748" y2="120.60000000000001" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2624" y="135.75000000000003" fill="#26384d">◇ CpeUnknown</text></g>
+</g>
+<g data-decl="CpeProof" class="td-node" data-kind="record" data-x="2372" data-y="36" data-width="180" data-height="98" filter="url(#td-ambient-shadow)">
+  <rect x="2372" y="36" width="180" height="98" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2372" y="36" width="180" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2372" y="68.2" width="180" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2372" y="36" width="4" height="98" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2382" y="57.65" fill="#0b1326" font-weight="600">CpeProof</text>
+  
+  <g data-row-index="0" data-row-y="70.2" data-row-height="21.2"><line x1="2372" y1="70.2" x2="2552" y2="70.2" stroke="#d8e0eb" stroke-width="1"/><text x="2382" y="85.35" fill="#26384d">proofValue: CpeTruth</text></g>
+<g data-row-index="1" data-row-y="91.4" data-row-height="21.2"><line x1="2372" y1="91.4" x2="2552" y2="91.4" stroke="#d8e0eb" stroke-width="1"/><text x="2382" y="106.55" fill="#26384d">proofTrue: CpeTruth</text></g>
+<g data-row-index="2" data-row-y="112.60000000000001" data-row-height="21.2"><line x1="2372" y1="112.60000000000001" x2="2552" y2="112.60000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="2382" y="127.75" fill="#26384d">proofFalse: CpeTruth</text></g>
+</g>
+<g data-decl="CpeContext" class="td-node" data-kind="record" data-x="705" data-y="28" data-width="227" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="705" y="28" width="227" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="705" y="28" width="227" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="705" y="60.2" width="227" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="705" y="28" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="715" y="49.65" fill="#0b1326" font-weight="600">CpeContext</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="705" y1="62.2" x2="932" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="715" y="77.35" fill="#26384d">contextOs: String</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="705" y1="83.4" x2="932" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="715" y="98.55" fill="#26384d">contextNames: List&lt;String&gt;</text></g>
+</g>
+<g data-decl="NvdAssessment" class="td-node" data-kind="record" data-x="1429" data-y="28" data-width="274" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="1429" y="28" width="274" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="1429" y="28" width="274" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1429" y="60.2" width="274" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1429" y="28" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="1439" y="49.65" fill="#0b1326" font-weight="600">NvdAssessment</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="1429" y1="62.2" x2="1703" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="1439" y="77.35" fill="#26384d">assessmentMatches: List&lt;Json&gt;</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="1429" y1="83.4" x2="1703" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="1439" y="98.55" fill="#26384d">assessmentUnknowns: List&lt;String&gt;</text></g>
+</g>
+<g data-decl="SocketScan" class="td-node" data-kind="record" data-x="3200" data-y="1849" data-width="188" data-height="225" filter="url(#td-ambient-shadow)">
+  <rect x="3200" y="1849" width="188" height="225" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3200" y="1849" width="188" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3200" y="1881.2" width="188" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3200" y="1849" width="4" height="225" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3210" y="1870.6499999999999" fill="#0b1326" font-weight="600">SocketScan</text>
+  
+  <g data-row-index="0" data-row-y="1883.2" data-row-height="21.2"><line x1="3200" y1="1883.2" x2="3388" y2="1883.2" stroke="#d8e0eb" stroke-width="1"/><text x="3210" y="1898.35" fill="#26384d">socketPid: String</text></g>
+<g data-row-index="1" data-row-y="1904.4" data-row-height="21.2"><line x1="3200" y1="1904.4" x2="3388" y2="1904.4" stroke="#d8e0eb" stroke-width="1"/><text x="3210" y="1919.55" fill="#26384d">socketCommand: String</text></g>
+<g data-row-index="2" data-row-y="1925.6" data-row-height="21.2"><line x1="3200" y1="1925.6" x2="3388" y2="1925.6" stroke="#d8e0eb" stroke-width="1"/><text x="3210" y="1940.7499999999998" fill="#26384d">descriptor: String</text></g>
+<g data-row-index="3" data-row-y="1946.8" data-row-height="21.2"><line x1="3200" y1="1946.8" x2="3388" y2="1946.8" stroke="#d8e0eb" stroke-width="1"/><text x="3210" y="1961.9499999999998" fill="#26384d">protocol: String</text></g>
+<g data-row-index="4" data-row-y="1968" data-row-height="21.2"><line x1="3200" y1="1968" x2="3388" y2="1968" stroke="#d8e0eb" stroke-width="1"/><text x="3210" y="1983.1499999999999" fill="#26384d">endpoint: String</text></g>
+<g data-row-index="5" data-row-y="1989.2" data-row-height="21.2"><line x1="3200" y1="1989.2" x2="3388" y2="1989.2" stroke="#d8e0eb" stroke-width="1"/><text x="3210" y="2004.35" fill="#26384d">socketState: String</text></g>
+<g data-row-index="6" data-row-y="2010.4" data-row-height="21.2"><line x1="3200" y1="2010.4" x2="3388" y2="2010.4" stroke="#d8e0eb" stroke-width="1"/><text x="3210" y="2025.55" fill="#26384d">pending: Bool</text></g>
+<g data-row-index="7" data-row-y="2031.6" data-row-height="21.2"><line x1="3200" y1="2031.6" x2="3388" y2="2031.6" stroke="#d8e0eb" stroke-width="1"/><text x="3210" y="2046.7499999999998" fill="#26384d">found: List&lt;Evidence&gt;</text></g>
+<g data-row-index="8" data-row-y="2052.8" data-row-height="21.2"><line x1="3200" y1="2052.8" x2="3388" y2="2052.8" stroke="#d8e0eb" stroke-width="1"/><text x="3210" y="2067.9500000000003" fill="#26384d">socketError: String</text></g>
+</g>
+<g data-decl="Running" class="td-node" data-kind="record" data-x="1943" data-y="28" data-width="173" data-height="141" filter="url(#td-ambient-shadow)">
+  <rect x="1943" y="28" width="173" height="141" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="1943" y="28" width="173" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1943" y="60.2" width="173" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1943" y="28" width="4" height="141" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="1953" y="49.65" fill="#0b1326" font-weight="600">Running</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="1943" y1="62.2" x2="2116" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="1953" y="77.35" fill="#26384d">runningPid: Int</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="1943" y1="83.4" x2="2116" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="1953" y="98.55" fill="#26384d">launched: Float</text></g>
+<g data-row-index="2" data-row-y="104.60000000000001" data-row-height="21.2"><line x1="1943" y1="104.60000000000001" x2="2116" y2="104.60000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="1953" y="119.75" fill="#26384d">active: Bool</text></g>
+<g data-row-index="3" data-row-y="125.80000000000001" data-row-height="21.2"><line x1="1943" y1="125.80000000000001" x2="2116" y2="125.80000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="1953" y="140.95000000000002" fill="#26384d">hiddenWindows: Bool</text></g>
+<g data-row-index="4" data-row-y="147" data-row-height="21.2"><line x1="1943" y1="147" x2="2116" y2="147" stroke="#d8e0eb" stroke-width="1"/><text x="1953" y="162.15" fill="#26384d">policy: String</text></g>
+</g>
+<g data-decl="PublisherAuthority" class="td-node" data-kind="union" data-x="412" data-y="263" data-width="368" data-height="93" filter="url(#td-ambient-shadow)">
+  <rect x="412" y="263" width="368" height="93" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="412" y="263" width="368" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="412" y="311.2" width="368" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="412" y="263" width="4" height="93" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="422" y="284.65000000000003" fill="#0b1326" font-weight="600">union PublisherAuthority</text>
+  <text x="596" y="307.8" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="412" y1="313.2" x2="780" y2="313.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="313.2" data-row-height="21.2"><line x1="412" y1="313.2" x2="780" y2="313.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="422" y="328.35" fill="#26384d">◇ ApplePublisher</text></g>
+<g data-row-index="1" data-row-y="334.4" data-row-height="21.2"><line x1="412" y1="334.4" x2="780" y2="334.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="422" y="349.55" fill="#26384d">◇ DeveloperPublisher { publisherTeam: String }</text></g>
+</g>
+<g data-decl="PublisherBinding" class="td-node" data-kind="record" data-x="29" data-y="236" data-width="321" data-height="98" filter="url(#td-ambient-shadow)">
+  <rect x="29" y="236" width="321" height="98" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="29" y="236" width="321" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="29" y="268.2" width="321" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="29" y="236" width="4" height="98" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="39" y="257.65" fill="#0b1326" font-weight="600">PublisherBinding</text>
+  
+  <g data-row-index="0" data-row-y="270.2" data-row-height="21.2"><line x1="29" y1="270.2" x2="350" y2="270.2" stroke="#d8e0eb" stroke-width="1"/><text x="39" y="285.35" fill="#26384d">publisherBundle: String</text></g>
+<g data-row-index="1" data-row-y="291.4" data-row-height="21.2"><line x1="29" y1="291.4" x2="350" y2="291.4" stroke="#d8e0eb" stroke-width="1"/><text x="39" y="306.55" fill="#26384d">publisherAuthority: PublisherAuthority</text></g>
+<g data-row-index="2" data-row-y="312.6" data-row-height="21.2"><line x1="29" y1="312.6" x2="350" y2="312.6" stroke="#d8e0eb" stroke-width="1"/><text x="39" y="327.75000000000006" fill="#26384d">publisherSource: String</text></g>
+</g>
+<g data-decl="Entry" class="td-node" data-kind="record" data-x="3449" data-y="75" data-width="157" data-height="141" filter="url(#td-ambient-shadow)">
+  <rect x="3449" y="75" width="157" height="141" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3449" y="75" width="157" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3449" y="107.2" width="157" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3449" y="75" width="4" height="141" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3459" y="96.64999999999999" fill="#0b1326" font-weight="600">Entry</text>
+  
+  <g data-row-index="0" data-row-y="109.2" data-row-height="21.2"><line x1="3449" y1="109.2" x2="3606" y2="109.2" stroke="#d8e0eb" stroke-width="1"/><text x="3459" y="124.35" fill="#26384d">entryName: String</text></g>
+<g data-row-index="1" data-row-y="130.4" data-row-height="21.2"><line x1="3449" y1="130.4" x2="3606" y2="130.4" stroke="#d8e0eb" stroke-width="1"/><text x="3459" y="145.55" fill="#26384d">entryPath: String</text></g>
+<g data-row-index="2" data-row-y="151.60000000000002" data-row-height="21.2"><line x1="3449" y1="151.60000000000002" x2="3606" y2="151.60000000000002" stroke="#d8e0eb" stroke-width="1"/><text x="3459" y="166.75000000000003" fill="#26384d">directory: Bool</text></g>
+<g data-row-index="3" data-row-y="172.8" data-row-height="21.2"><line x1="3449" y1="172.8" x2="3606" y2="172.8" stroke="#d8e0eb" stroke-width="1"/><text x="3459" y="187.95000000000002" fill="#26384d">link: Bool</text></g>
+<g data-row-index="4" data-row-y="194" data-row-height="21.2"><line x1="3449" y1="194" x2="3606" y2="194" stroke="#d8e0eb" stroke-width="1"/><text x="3459" y="209.15" fill="#26384d">hiddenEntry: Bool</text></g>
+</g>
+<g data-decl="Listing" class="td-node" data-kind="record" data-x="3207" data-y="28" data-width="180" data-height="141" filter="url(#td-ambient-shadow)">
+  <rect x="3207" y="28" width="180" height="141" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3207" y="28" width="180" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3207" y="60.2" width="180" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3207" y="28" width="4" height="141" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3217" y="49.65" fill="#0b1326" font-weight="600">Listing</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="3207" y1="62.2" x2="3387" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="3217" y="77.35" fill="#26384d">listedPath: String</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="3207" y1="83.4" x2="3387" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="3217" y="98.55" fill="#26384d">listedError: String</text></g>
+<g data-row-index="2" data-row-y="104.60000000000001" data-row-height="21.2"><line x1="3207" y1="104.60000000000001" x2="3387" y2="104.60000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="3217" y="119.75" fill="#26384d">missing: Bool</text></g>
+<g data-row-index="3" data-row-y="125.80000000000001" data-row-height="21.2"><line x1="3207" y1="125.80000000000001" x2="3387" y2="125.80000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="3217" y="140.95000000000002" fill="#26384d">truncated: Bool</text></g>
+<g data-row-index="4" data-row-y="147" data-row-height="21.2"><line x1="3207" y1="147" x2="3387" y2="147" stroke="#d8e0eb" stroke-width="1"/><text x="3217" y="162.15" fill="#26384d">entries: List&lt;Entry&gt;</text></g>
+</g>
+<g data-decl="Read" class="td-node" data-kind="record" data-x="1725" data-y="28" data-width="196" data-height="120" filter="url(#td-ambient-shadow)">
+  <rect x="1725" y="28" width="196" height="120" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="1725" y="28" width="196" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1725" y="60.2" width="196" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1725" y="28" width="4" height="120" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="1735" y="49.65" fill="#0b1326" font-weight="600">Read</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="1725" y1="62.2" x2="1921" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="1735" y="77.35" fill="#26384d">readPath: String</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="1725" y1="83.4" x2="1921" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="1735" y="98.55" fill="#26384d">readError: String</text></g>
+<g data-row-index="2" data-row-y="104.60000000000001" data-row-height="21.2"><line x1="1725" y1="104.60000000000001" x2="1921" y2="104.60000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="1735" y="119.75" fill="#26384d">content: Json</text></g>
+<g data-row-index="3" data-row-y="125.80000000000001" data-row-height="21.2"><line x1="1725" y1="125.80000000000001" x2="1921" y2="125.80000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="1735" y="140.95000000000002" fill="#26384d">suffixed: List&lt;String&gt;</text></g>
+</g>
+<g data-decl="Ran" class="td-node" data-kind="record" data-x="542" data-y="28" data-width="141" data-height="98" filter="url(#td-ambient-shadow)">
+  <rect x="542" y="28" width="141" height="98" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="542" y="28" width="141" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="542" y="60.2" width="141" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="542" y="28" width="4" height="98" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="552" y="49.65" fill="#0b1326" font-weight="600">Ran</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="542" y1="62.2" x2="683" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="552" y="77.35" fill="#26384d">exitStatus: Int</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="542" y1="83.4" x2="683" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="552" y="98.55" fill="#26384d">stdout: String</text></g>
+<g data-row-index="2" data-row-y="104.60000000000001" data-row-height="21.2"><line x1="542" y1="104.60000000000001" x2="683" y2="104.60000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="552" y="119.75" fill="#26384d">stderr: String</text></g>
+</g>
+<g data-decl="Action" class="td-node" data-kind="union" data-x="2198" data-y="489" data-width="188" data-height="135" filter="url(#td-ambient-shadow)">
+  <rect x="2198" y="489" width="188" height="135" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2198" y="489" width="188" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2198" y="537.2" width="188" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2198" y="489" width="4" height="135" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2208" y="510.65000000000003" fill="#0b1326" font-weight="600">union Action</text>
+  <text x="2292" y="533.8000000000001" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2198" y1="539.2" x2="2386" y2="539.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="539.2" data-row-height="21.2"><line x1="2198" y1="539.2" x2="2386" y2="539.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2208" y="554.35" fill="#26384d">◇ Press { press: Tap }</text></g>
+<g data-row-index="1" data-row-y="560.4" data-row-height="21.2"><line x1="2198" y1="560.4" x2="2386" y2="560.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2208" y="575.55" fill="#26384d">◇ Edit { edit: Input }</text></g>
+<g data-row-index="2" data-row-y="581.6" data-row-height="21.2"><line x1="2198" y1="581.6" x2="2386" y2="581.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2208" y="596.75" fill="#26384d">◇ Turn { turn: Switch }</text></g>
+<g data-row-index="3" data-row-y="602.8" data-row-height="21.2"><line x1="2198" y1="602.8" x2="2386" y2="602.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2208" y="617.9499999999999" fill="#26384d">◇ Size { size: Column }</text></g>
+</g>
+<g data-decl="Tap" class="td-node" data-kind="union" data-x="2458" data-y="1274" data-width="313" data-height="135" filter="url(#td-ambient-shadow)">
+  <rect x="2458" y="1274" width="313" height="135" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2458" y="1274" width="313" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2458" y="1322.2" width="313" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2458" y="1274" width="4" height="135" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2468" y="1295.6499999999999" fill="#0b1326" font-weight="600">union Tap</text>
+  <text x="2614.5" y="1318.8" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2458" y1="1324.2" x2="2771" y2="1324.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="1324.2" data-row-height="21.2"><line x1="2458" y1="1324.2" x2="2771" y2="1324.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="1339.35" fill="#26384d">◇ Collecting { collecting: Collection }</text></g>
+<g data-row-index="1" data-row-y="1345.4" data-row-height="21.2"><line x1="2458" y1="1345.4" x2="2771" y2="1345.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="1360.55" fill="#26384d">◇ Deciding { deciding: Decision }</text></g>
+<g data-row-index="2" data-row-y="1366.6" data-row-height="21.2"><line x1="2458" y1="1366.6" x2="2771" y2="1366.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="1381.7499999999998" fill="#26384d">◇ Using { using: Tool }</text></g>
+<g data-row-index="3" data-row-y="1387.8" data-row-height="21.2"><line x1="2458" y1="1387.8" x2="2771" y2="1387.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="1402.9499999999998" fill="#26384d">◇ Demoing { demoing: DemoTap }</text></g>
+</g>
+<g data-decl="Collection" class="td-node" data-kind="union" data-x="2833" data-y="830" data-width="165" data-height="390" filter="url(#td-ambient-shadow)">
+  <rect x="2833" y="830" width="165" height="390" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2833" y="830" width="165" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="878.2" width="165" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="830" width="4" height="390" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2843" y="851.65" fill="#0b1326" font-weight="600">union Collection</text>
+  <text x="2915.5" y="874.8000000000001" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2833" y1="880.2" x2="2998" y2="880.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="880.2" data-row-height="21.2"><line x1="2833" y1="880.2" x2="2998" y2="880.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="895.35" fill="#26384d">◇ Refresh</text></g>
+<g data-row-index="1" data-row-y="901.4" data-row-height="21.2"><line x1="2833" y1="901.4" x2="2998" y2="901.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="916.55" fill="#26384d">◇ Stop</text></g>
+<g data-row-index="2" data-row-y="922.6" data-row-height="21.2"><line x1="2833" y1="922.6" x2="2998" y2="922.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="937.75" fill="#26384d">◇ ChooseFolder</text></g>
+<g data-row-index="3" data-row-y="943.8" data-row-height="21.2"><line x1="2833" y1="943.8" x2="2998" y2="943.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="958.9499999999999" fill="#26384d">◇ ObserveNetwork</text></g>
+<g data-row-index="4" data-row-y="965" data-row-height="21.2"><line x1="2833" y1="965" x2="2998" y2="965" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="980.15" fill="#26384d">◇ DownloadCatalog</text></g>
+<g data-row-index="5" data-row-y="986.2" data-row-height="21.2"><line x1="2833" y1="986.2" x2="2998" y2="986.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1001.35" fill="#26384d">◇ CheckPackages</text></g>
+<g data-row-index="6" data-row-y="1007.4" data-row-height="21.2"><line x1="2833" y1="1007.4" x2="2998" y2="1007.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1022.55" fill="#26384d">◇ CheckNpmPackages</text></g>
+<g data-row-index="7" data-row-y="1028.6" data-row-height="21.2"><line x1="2833" y1="1028.6" x2="2998" y2="1028.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1043.7499999999998" fill="#26384d">◇ ContinuePackageCve</text></g>
+<g data-row-index="8" data-row-y="1049.8" data-row-height="21.2"><line x1="2833" y1="1049.8" x2="2998" y2="1049.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1064.9499999999998" fill="#26384d">◇ CheckApps</text></g>
+<g data-row-index="9" data-row-y="1071" data-row-height="21.2"><line x1="2833" y1="1071" x2="2998" y2="1071" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1086.1499999999999" fill="#26384d">◇ ImportCatalog</text></g>
+<g data-row-index="10" data-row-y="1092.1999999999998" data-row-height="21.2"><line x1="2833" y1="1092.1999999999998" x2="2998" y2="1092.1999999999998" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1107.3499999999997" fill="#26384d">◇ ExportReport</text></g>
+<g data-row-index="11" data-row-y="1113.3999999999999" data-row-height="21.2"><line x1="2833" y1="1113.3999999999999" x2="2998" y2="1113.3999999999999" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1128.5499999999997" fill="#26384d">◇ Inspect</text></g>
+<g data-row-index="12" data-row-y="1134.6" data-row-height="21.2"><line x1="2833" y1="1134.6" x2="2998" y2="1134.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1149.7499999999998" fill="#26384d">◇ RevealRecord</text></g>
+<g data-row-index="13" data-row-y="1155.8" data-row-height="21.2"><line x1="2833" y1="1155.8" x2="2998" y2="1155.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1170.9499999999998" fill="#26384d">◇ OpenRecord</text></g>
+<g data-row-index="14" data-row-y="1177" data-row-height="21.2"><line x1="2833" y1="1177" x2="2998" y2="1177" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1192.1499999999999" fill="#26384d">◇ OpenSettings</text></g>
+<g data-row-index="15" data-row-y="1198.1999999999998" data-row-height="21.2"><line x1="2833" y1="1198.1999999999998" x2="2998" y2="1198.1999999999998" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1213.3499999999997" fill="#26384d">◇ DismissAlert</text></g>
+</g>
+<g data-decl="Decision" class="td-node" data-kind="union" data-x="2833" data-y="1260" data-width="134" data-height="135" filter="url(#td-ambient-shadow)">
+  <rect x="2833" y="1260" width="134" height="135" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2833" y="1260" width="134" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="1308.2" width="134" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="1260" width="4" height="135" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2843" y="1281.6499999999999" fill="#0b1326" font-weight="600">union Decision</text>
+  <text x="2900" y="1304.8" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2833" y1="1310.2" x2="2967" y2="1310.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="1310.2" data-row-height="21.2"><line x1="2833" y1="1310.2" x2="2967" y2="1310.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1325.35" fill="#26384d">◇ Acknowledge</text></g>
+<g data-row-index="1" data-row-y="1331.4" data-row-height="21.2"><line x1="2833" y1="1331.4" x2="2967" y2="1331.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1346.55" fill="#26384d">◇ Investigate</text></g>
+<g data-row-index="2" data-row-y="1352.6" data-row-height="21.2"><line x1="2833" y1="1352.6" x2="2967" y2="1352.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1367.7499999999998" fill="#26384d">◇ Suppress</text></g>
+<g data-row-index="3" data-row-y="1373.8" data-row-height="21.2"><line x1="2833" y1="1373.8" x2="2967" y2="1373.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1388.9499999999998" fill="#26384d">◇ Reopen</text></g>
+</g>
+<g data-decl="Tool" class="td-node" data-kind="union" data-x="2833" data-y="1435" data-width="555" data-height="220" filter="url(#td-ambient-shadow)">
+  <rect x="2833" y="1435" width="555" height="220" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2833" y="1435" width="555" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="1483.2" width="555" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="1435" width="4" height="220" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2843" y="1456.6499999999999" fill="#0b1326" font-weight="600">union Tool</text>
+  <text x="3110.5" y="1479.8" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2833" y1="1485.2" x2="3388" y2="1485.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="1485.2" data-row-height="21.2"><line x1="2833" y1="1485.2" x2="3388" y2="1485.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1500.35" fill="#26384d">◇ ChooseFingerprint</text></g>
+<g data-row-index="1" data-row-y="1506.4" data-row-height="21.2"><line x1="2833" y1="1506.4" x2="3388" y2="1506.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1521.55" fill="#26384d">◇ RecordBaseline</text></g>
+<g data-row-index="2" data-row-y="1527.6" data-row-height="21.2"><line x1="2833" y1="1527.6" x2="3388" y2="1527.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1542.7499999999998" fill="#26384d">◇ ImportModels</text></g>
+<g data-row-index="3" data-row-y="1548.8" data-row-height="21.2"><line x1="2833" y1="1548.8" x2="3388" y2="1548.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1563.9499999999998" fill="#26384d">◇ Ask</text></g>
+<g data-row-index="4" data-row-y="1570" data-row-height="21.2"><line x1="2833" y1="1570" x2="3388" y2="1570" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1585.1499999999999" fill="#26384d">◇ CancelAsk</text></g>
+<g data-row-index="5" data-row-y="1591.2" data-row-height="21.2"><line x1="2833" y1="1591.2" x2="3388" y2="1591.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1606.35" fill="#26384d">◇ ImportReport</text></g>
+<g data-row-index="6" data-row-y="1612.4" data-row-height="21.2"><line x1="2833" y1="1612.4" x2="3388" y2="1612.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1627.55" fill="#26384d">◇ BackToSnapshot</text></g>
+<g data-row-index="7" data-row-y="1633.6" data-row-height="21.2"><line x1="2833" y1="1633.6" x2="3388" y2="1633.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1648.7499999999998" fill="#26384d">◇ OpenWarningAI { aiArea: Area, aiEvidence: Evidence, aiClaude: Bool }</text></g>
+</g>
+<g data-decl="DemoTap" class="td-node" data-kind="union" data-x="2833" data-y="1695" data-width="126" data-height="114" filter="url(#td-ambient-shadow)">
+  <rect x="2833" y="1695" width="126" height="114" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2833" y="1695" width="126" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="1743.2" width="126" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="1695" width="4" height="114" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2843" y="1716.6499999999999" fill="#0b1326" font-weight="600">union DemoTap</text>
+  <text x="2896" y="1739.8" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2833" y1="1745.2" x2="2959" y2="1745.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="1745.2" data-row-height="21.2"><line x1="2833" y1="1745.2" x2="2959" y2="1745.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1760.35" fill="#26384d">◇ DemoSave</text></g>
+<g data-row-index="1" data-row-y="1766.4" data-row-height="21.2"><line x1="2833" y1="1766.4" x2="2959" y2="1766.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1781.55" fill="#26384d">◇ DemoClear</text></g>
+<g data-row-index="2" data-row-y="1787.6" data-row-height="21.2"><line x1="2833" y1="1787.6" x2="2959" y2="1787.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="1802.7499999999998" fill="#26384d">◇ DemoReveal</text></g>
+</g>
+<g data-decl="Input" class="td-node" data-kind="union" data-x="2463.3333333333335" data-y="629" data-width="305" data-height="93" filter="url(#td-ambient-shadow)">
+  <rect x="2463.3333333333335" y="629" width="305" height="93" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2463.3333333333335" y="629" width="305" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2463.3333333333335" y="677.2" width="305" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2463.3333333333335" y="629" width="4" height="93" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2473.3333333333335" y="650.65" fill="#0b1326" font-weight="600">union Input</text>
+  <text x="2615.8333333333335" y="673.8000000000001" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2463.3333333333335" y1="679.2" x2="2768.3333333333335" y2="679.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="679.2" data-row-height="21.2"><line x1="2463.3333333333335" y1="679.2" x2="2768.3333333333335" y2="679.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2473.3333333333335" y="694.35" fill="#26384d">◇ Moving { moving: Navigation }</text></g>
+<g data-row-index="1" data-row-y="700.4" data-row-height="21.2"><line x1="2463.3333333333335" y1="700.4" x2="2768.3333333333335" y2="700.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2473.3333333333335" y="715.55" fill="#26384d">◇ Configuring { configuring: Setting }</text></g>
+</g>
+<g data-decl="Navigation" class="td-node" data-kind="union" data-x="2833" data-y="591" data-width="149" data-height="199" filter="url(#td-ambient-shadow)">
+  <rect x="2833" y="591" width="149" height="199" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2833" y="591" width="149" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="639.2" width="149" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="591" width="4" height="199" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2843" y="612.65" fill="#0b1326" font-weight="600">union Navigation</text>
+  <text x="2907.5" y="635.8000000000001" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2833" y1="641.2" x2="2982" y2="641.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="641.2" data-row-height="21.2"><line x1="2833" y1="641.2" x2="2982" y2="641.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="656.35" fill="#26384d">◇ Navigate</text></g>
+<g data-row-index="1" data-row-y="662.4" data-row-height="21.2"><line x1="2833" y1="662.4" x2="2982" y2="662.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="677.55" fill="#26384d">◇ PickRecord</text></g>
+<g data-row-index="2" data-row-y="683.6" data-row-height="21.2"><line x1="2833" y1="683.6" x2="2982" y2="683.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="698.75" fill="#26384d">◇ Filter</text></g>
+<g data-row-index="3" data-row-y="704.8" data-row-height="21.2"><line x1="2833" y1="704.8" x2="2982" y2="704.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="719.9499999999999" fill="#26384d">◇ PickFinding</text></g>
+<g data-row-index="4" data-row-y="726" data-row-height="21.2"><line x1="2833" y1="726" x2="2982" y2="726" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="741.15" fill="#26384d">◇ ReviewNote</text></g>
+<g data-row-index="5" data-row-y="747.2" data-row-height="21.2"><line x1="2833" y1="747.2" x2="2982" y2="747.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="762.35" fill="#26384d">◇ PickSnapshot</text></g>
+<g data-row-index="6" data-row-y="768.4" data-row-height="21.2"><line x1="2833" y1="768.4" x2="2982" y2="768.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="783.55" fill="#26384d">◇ PickAttention</text></g>
+</g>
+<g data-decl="Setting" class="td-node" data-kind="union" data-x="2833" data-y="352" data-width="141" data-height="199" filter="url(#td-ambient-shadow)">
+  <rect x="2833" y="352" width="141" height="199" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2833" y="352" width="141" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="400.2" width="141" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2833" y="352" width="4" height="199" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2843" y="373.65000000000003" fill="#0b1326" font-weight="600">union Setting</text>
+  <text x="2903.5" y="396.8" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2833" y1="402.2" x2="2974" y2="402.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="402.2" data-row-height="21.2"><line x1="2833" y1="402.2" x2="2974" y2="402.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="417.35" fill="#26384d">◇ PickModel</text></g>
+<g data-row-index="1" data-row-y="423.4" data-row-height="21.2"><line x1="2833" y1="423.4" x2="2974" y2="423.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="438.55" fill="#26384d">◇ Bearer</text></g>
+<g data-row-index="2" data-row-y="444.6" data-row-height="21.2"><line x1="2833" y1="444.6" x2="2974" y2="444.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="459.75000000000006" fill="#26384d">◇ Question</text></g>
+<g data-row-index="3" data-row-y="465.8" data-row-height="21.2"><line x1="2833" y1="465.8" x2="2974" y2="465.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="480.95000000000005" fill="#26384d">◇ DemoCoverage</text></g>
+<g data-row-index="4" data-row-y="487" data-row-height="21.2"><line x1="2833" y1="487" x2="2974" y2="487" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="502.15000000000003" fill="#26384d">◇ DemoNote</text></g>
+<g data-row-index="5" data-row-y="508.2" data-row-height="21.2"><line x1="2833" y1="508.2" x2="2974" y2="508.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="523.3499999999999" fill="#26384d">◇ PickDemoFinding</text></g>
+<g data-row-index="6" data-row-y="529.4" data-row-height="21.2"><line x1="2833" y1="529.4" x2="2974" y2="529.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2843" y="544.55" fill="#26384d">◇ PickImported</text></g>
+</g>
+<g data-decl="Switch" class="td-node" data-kind="union" data-x="2458" data-y="236" data-width="149" data-height="220" filter="url(#td-ambient-shadow)">
+  <rect x="2458" y="236" width="149" height="220" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2458" y="236" width="149" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2458" y="284.2" width="149" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2458" y="236" width="4" height="220" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2468" y="257.65" fill="#0b1326" font-weight="600">union Switch</text>
+  <text x="2532.5" y="280.8" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2458" y1="286.2" x2="2607" y2="286.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="286.2" data-row-height="21.2"><line x1="2458" y1="286.2" x2="2607" y2="286.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="301.35" fill="#26384d">◇ Consent</text></g>
+<g data-row-index="1" data-row-y="307.4" data-row-height="21.2"><line x1="2458" y1="307.4" x2="2607" y2="307.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="322.55" fill="#26384d">◇ ReviewOnly</text></g>
+<g data-row-index="2" data-row-y="328.6" data-row-height="21.2"><line x1="2458" y1="328.6" x2="2607" y2="328.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="343.75000000000006" fill="#26384d">◇ ScopeLimits</text></g>
+<g data-row-index="3" data-row-y="349.8" data-row-height="21.2"><line x1="2458" y1="349.8" x2="2607" y2="349.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="364.95000000000005" fill="#26384d">◇ EnableAssistant</text></g>
+<g data-row-index="4" data-row-y="371" data-row-height="21.2"><line x1="2458" y1="371" x2="2607" y2="371" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="386.15000000000003" fill="#26384d">◇ Approve</text></g>
+<g data-row-index="5" data-row-y="392.2" data-row-height="21.2"><line x1="2458" y1="392.2" x2="2607" y2="392.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="407.35" fill="#26384d">◇ DemoAlerts</text></g>
+<g data-row-index="6" data-row-y="413.4" data-row-height="21.2"><line x1="2458" y1="413.4" x2="2607" y2="413.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="428.55" fill="#26384d">◇ CheckDetailsOpen</text></g>
+<g data-row-index="7" data-row-y="434.59999999999997" data-row-height="21.2"><line x1="2458" y1="434.59999999999997" x2="2607" y2="434.59999999999997" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="449.75" fill="#26384d">◇ WarningAIOpen</text></g>
+</g>
+<g data-decl="Column" class="td-node" data-kind="union" data-x="2458" data-y="496" data-width="141" data-height="93" filter="url(#td-ambient-shadow)">
+  <rect x="2458" y="496" width="141" height="93" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2458" y="496" width="141" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2458" y="544.2" width="141" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="2458" y="496" width="4" height="93" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="2468" y="517.65" fill="#0b1326" font-weight="600">union Column</text>
+  <text x="2528.5" y="540.8000000000001" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="2458" y1="546.2" x2="2599" y2="546.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="546.2" data-row-height="21.2"><line x1="2458" y1="546.2" x2="2599" y2="546.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="561.35" fill="#26384d">◇ InspectorColumn</text></g>
+<g data-row-index="1" data-row-y="567.4" data-row-height="21.2"><line x1="2458" y1="567.4" x2="2599" y2="567.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="2468" y="582.55" fill="#26384d">◇ SnapshotColumn</text></g>
+</g>
+<g data-decl="Route" class="td-node" data-kind="record" data-x="2458" data-y="2928" data-width="149" data-height="98" filter="url(#td-ambient-shadow)">
+  <rect x="2458" y="2928" width="149" height="98" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2458" y="2928" width="149" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="2960.2" width="149" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="2928" width="4" height="98" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2468" y="2949.65" fill="#0b1326" font-weight="600">Route</text>
+  
+  <g data-row-index="0" data-row-y="2962.2" data-row-height="21.2"><line x1="2458" y1="2962.2" x2="2607" y2="2962.2" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2977.35" fill="#26384d">tab: String</text></g>
+<g data-row-index="1" data-row-y="2983.4" data-row-height="21.2"><line x1="2458" y1="2983.4" x2="2607" y2="2983.4" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2998.55" fill="#26384d">platform: String</text></g>
+<g data-row-index="2" data-row-y="3004.6" data-row-height="21.2"><line x1="2458" y1="3004.6" x2="2607" y2="3004.6" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3019.75" fill="#26384d">studio: Bool</text></g>
+</g>
+<g data-decl="Focus" class="td-node" data-kind="record" data-x="2544" data-y="2492" data-width="141" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="2544" y="2492" width="141" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2544" y="2492" width="141" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2544" y="2524.2" width="141" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2544" y="2492" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2554" y="2513.65" fill="#0b1326" font-weight="600">Focus</text>
+  
+  <g data-row-index="0" data-row-y="2526.2" data-row-height="21.2"><line x1="2544" y1="2526.2" x2="2685" y2="2526.2" stroke="#d8e0eb" stroke-width="1"/><text x="2554" y="2541.35" fill="#26384d">focusArea: Area</text></g>
+<g data-row-index="1" data-row-y="2547.4" data-row-height="21.2"><line x1="2544" y1="2547.4" x2="2685" y2="2547.4" stroke="#d8e0eb" stroke-width="1"/><text x="2554" y="2562.55" fill="#26384d">picked: String</text></g>
+</g>
+<g data-decl="Clock" class="td-node" data-kind="record" data-x="2458" data-y="2258" data-width="110" data-height="56" filter="url(#td-ambient-shadow)">
+  <rect x="2458" y="2258" width="110" height="56" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2458" y="2258" width="110" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="2290.2" width="110" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="2258" width="4" height="56" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2468" y="2279.65" fill="#0b1326" font-weight="600">Clock</text>
+  
+  <g data-row-index="0" data-row-y="2292.2" data-row-height="21.2"><line x1="2458" y1="2292.2" x2="2568" y2="2292.2" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2307.35" fill="#26384d">offset: Int</text></g>
+</g>
+<g data-decl="Query" class="td-node" data-kind="record" data-x="2458" data-y="2726" data-width="173" data-height="162" filter="url(#td-ambient-shadow)">
+  <rect x="2458" y="2726" width="173" height="162" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2458" y="2726" width="173" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="2758.2" width="173" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="2726" width="4" height="162" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2468" y="2747.65" fill="#0b1326" font-weight="600">Query</text>
+  
+  <g data-row-index="0" data-row-y="2760.2" data-row-height="21.2"><line x1="2458" y1="2760.2" x2="2631" y2="2760.2" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2775.35" fill="#26384d">queryText: String</text></g>
+<g data-row-index="1" data-row-y="2781.4" data-row-height="21.2"><line x1="2458" y1="2781.4" x2="2631" y2="2781.4" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2796.55" fill="#26384d">reviewOnly: Bool</text></g>
+<g data-row-index="2" data-row-y="2802.6" data-row-height="21.2"><line x1="2458" y1="2802.6" x2="2631" y2="2802.6" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2817.75" fill="#26384d">scopeOpen: Bool</text></g>
+<g data-row-index="3" data-row-y="2823.8" data-row-height="21.2"><line x1="2458" y1="2823.8" x2="2631" y2="2823.8" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2838.9500000000003" fill="#26384d">checksOpen: Bool</text></g>
+<g data-row-index="4" data-row-y="2845" data-row-height="21.2"><line x1="2458" y1="2845" x2="2631" y2="2845" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2860.15" fill="#26384d">warningAIOpen: Bool</text></g>
+<g data-row-index="5" data-row-y="2866.2" data-row-height="21.2"><line x1="2458" y1="2866.2" x2="2631" y2="2866.2" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2881.35" fill="#26384d">consent: Bool</text></g>
+</g>
+<g data-decl="Activity" class="td-node" data-kind="record" data-x="2458" data-y="3832" data-width="180" data-height="120" filter="url(#td-ambient-shadow)">
+  <rect x="2458" y="3832" width="180" height="120" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2458" y="3832" width="180" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="3864.2" width="180" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="3832" width="4" height="120" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2468" y="3853.65" fill="#0b1326" font-weight="600">Activity</text>
+  
+  <g data-row-index="0" data-row-y="3866.2" data-row-height="21.2"><line x1="2458" y1="3866.2" x2="2638" y2="3866.2" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3881.35" fill="#26384d">busy: Bool</text></g>
+<g data-row-index="1" data-row-y="3887.4" data-row-height="21.2"><line x1="2458" y1="3887.4" x2="2638" y2="3887.4" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3902.55" fill="#26384d">progress: String</text></g>
+<g data-row-index="2" data-row-y="3908.6" data-row-height="21.2"><line x1="2458" y1="3908.6" x2="2638" y2="3908.6" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3923.75" fill="#26384d">alerts: List&lt;String&gt;</text></g>
+<g data-row-index="3" data-row-y="3929.8" data-row-height="21.2"><line x1="2458" y1="3929.8" x2="2638" y2="3929.8" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3944.9500000000003" fill="#26384d">differences: Int</text></g>
+</g>
+<g data-decl="Scan" class="td-node" data-kind="record" data-x="3096.25" data-y="3168" data-width="204" data-height="268" filter="url(#td-ambient-shadow)">
+  <rect x="3096.25" y="3168" width="204" height="268" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="3096.25" y="3168" width="204" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3096.25" y="3200.2" width="204" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="3096.25" y="3168" width="4" height="268" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="3106.25" y="3189.65" fill="#0b1326" font-weight="600">Scan</text>
+  
+  <g data-row-index="0" data-row-y="3202.2" data-row-height="21.2"><line x1="3096.25" y1="3202.2" x2="3300.25" y2="3202.2" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3217.35" fill="#26384d">generation: Int</text></g>
+<g data-row-index="1" data-row-y="3223.4" data-row-height="21.2"><line x1="3096.25" y1="3223.4" x2="3300.25" y2="3223.4" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3238.55" fill="#26384d">queue: List&lt;Area&gt;</text></g>
+<g data-row-index="2" data-row-y="3244.6" data-row-height="21.2"><line x1="3096.25" y1="3244.6" x2="3300.25" y2="3244.6" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3259.75" fill="#26384d">inflight: String</text></g>
+<g data-row-index="3" data-row-y="3265.8" data-row-height="21.2"><line x1="3096.25" y1="3265.8" x2="3300.25" y2="3265.8" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3280.9500000000003" fill="#26384d">bulkKind: BulkKind</text></g>
+<g data-row-index="4" data-row-y="3287" data-row-height="21.2"><line x1="3096.25" y1="3287" x2="3300.25" y2="3287" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3302.15" fill="#26384d">bulkPaths: List&lt;String&gt;</text></g>
+<g data-row-index="5" data-row-y="3308.2" data-row-height="21.2"><line x1="3096.25" y1="3308.2" x2="3300.25" y2="3308.2" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3323.35" fill="#26384d">bulkSlice: String</text></g>
+<g data-row-index="6" data-row-y="3329.4" data-row-height="21.2"><line x1="3096.25" y1="3329.4" x2="3300.25" y2="3329.4" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3344.55" fill="#26384d">folder: String</text></g>
+<g data-row-index="7" data-row-y="3350.6" data-row-height="21.2"><line x1="3096.25" y1="3350.6" x2="3300.25" y2="3350.6" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3365.75" fill="#26384d">carry: List&lt;String&gt;</text></g>
+<g data-row-index="8" data-row-y="3371.8" data-row-height="21.2"><line x1="3096.25" y1="3371.8" x2="3300.25" y2="3371.8" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3386.9500000000003" fill="#26384d">partial: List&lt;Evidence&gt;</text></g>
+<g data-row-index="9" data-row-y="3393" data-row-height="21.2"><line x1="3096.25" y1="3393" x2="3300.25" y2="3393" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3408.15" fill="#26384d">issues: List&lt;String&gt;</text></g>
+<g data-row-index="10" data-row-y="3414.2" data-row-height="21.2"><line x1="3096.25" y1="3414.2" x2="3300.25" y2="3414.2" stroke="#d8e0eb" stroke-width="1"/><text x="3106.25" y="3429.35" fill="#26384d">inspecting: String</text></g>
+</g>
+<g data-decl="Review" class="td-node" data-kind="record" data-x="2512.5" data-y="3651" data-width="204" data-height="141" filter="url(#td-ambient-shadow)">
+  <rect x="2512.5" y="3651" width="204" height="141" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2512.5" y="3651" width="204" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2512.5" y="3683.2" width="204" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2512.5" y="3651" width="4" height="141" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2522.5" y="3672.65" fill="#0b1326" font-weight="600">Review</text>
+  
+  <g data-row-index="0" data-row-y="3685.2" data-row-height="21.2"><line x1="2512.5" y1="3685.2" x2="2716.5" y2="3685.2" stroke="#d8e0eb" stroke-width="1"/><text x="2522.5" y="3700.35" fill="#26384d">findings: List&lt;Finding&gt;</text></g>
+<g data-row-index="1" data-row-y="3706.4" data-row-height="21.2"><line x1="2512.5" y1="3706.4" x2="2716.5" y2="3706.4" stroke="#d8e0eb" stroke-width="1"/><text x="2522.5" y="3721.55" fill="#26384d">chosenFinding: String</text></g>
+<g data-row-index="2" data-row-y="3727.6" data-row-height="21.2"><line x1="2512.5" y1="3727.6" x2="2716.5" y2="3727.6" stroke="#d8e0eb" stroke-width="1"/><text x="2522.5" y="3742.75" fill="#26384d">reviewNote: String</text></g>
+<g data-row-index="3" data-row-y="3748.8" data-row-height="21.2"><line x1="2512.5" y1="3748.8" x2="2716.5" y2="3748.8" stroke="#d8e0eb" stroke-width="1"/><text x="2522.5" y="3763.9500000000003" fill="#26384d">findingsReady: Bool</text></g>
+<g data-row-index="4" data-row-y="3770" data-row-height="21.2"><line x1="2512.5" y1="3770" x2="2716.5" y2="3770" stroke="#d8e0eb" stroke-width="1"/><text x="2522.5" y="3785.15" fill="#26384d">findingsProblem: String</text></g>
+</g>
+<g data-decl="Archive" class="td-node" data-kind="record" data-x="2505" data-y="2354" data-width="219" data-height="98" filter="url(#td-ambient-shadow)">
+  <rect x="2505" y="2354" width="219" height="98" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2505" y="2354" width="219" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2505" y="2386.2" width="219" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2505" y="2354" width="4" height="98" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2515" y="2375.65" fill="#0b1326" font-weight="600">Archive</text>
+  
+  <g data-row-index="0" data-row-y="2388.2" data-row-height="21.2"><line x1="2505" y1="2388.2" x2="2724" y2="2388.2" stroke="#d8e0eb" stroke-width="1"/><text x="2515" y="2403.35" fill="#26384d">snapshots: List&lt;Snapshot&gt;</text></g>
+<g data-row-index="1" data-row-y="2409.4" data-row-height="21.2"><line x1="2505" y1="2409.4" x2="2724" y2="2409.4" stroke="#d8e0eb" stroke-width="1"/><text x="2515" y="2424.55" fill="#26384d">openedSnapshot: String</text></g>
+<g data-row-index="2" data-row-y="2430.6" data-row-height="21.2"><line x1="2505" y1="2430.6" x2="2724" y2="2430.6" stroke="#d8e0eb" stroke-width="1"/><text x="2515" y="2445.75" fill="#26384d">archiveFailure: String</text></g>
+</g>
+<g data-decl="Prints" class="td-node" data-kind="record" data-x="2504.5" data-y="2077" data-width="251" data-height="141" filter="url(#td-ambient-shadow)">
+  <rect x="2504.5" y="2077" width="251" height="141" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2504.5" y="2077" width="251" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2504.5" y="2109.2" width="251" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2504.5" y="2077" width="4" height="141" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2514.5" y="2098.65" fill="#0b1326" font-weight="600">Prints</text>
+  
+  <g data-row-index="0" data-row-y="2111.2" data-row-height="21.2"><line x1="2504.5" y1="2111.2" x2="2755.5" y2="2111.2" stroke="#d8e0eb" stroke-width="1"/><text x="2514.5" y="2126.35" fill="#26384d">baselines: List&lt;Baseline&gt;</text></g>
+<g data-row-index="1" data-row-y="2132.4" data-row-height="21.2"><line x1="2504.5" y1="2132.4" x2="2755.5" y2="2132.4" stroke="#d8e0eb" stroke-width="1"/><text x="2514.5" y="2147.55" fill="#26384d">observedPrint: List&lt;Baseline&gt;</text></g>
+<g data-row-index="2" data-row-y="2153.6" data-row-height="21.2"><line x1="2504.5" y1="2153.6" x2="2755.5" y2="2153.6" stroke="#d8e0eb" stroke-width="1"/><text x="2514.5" y="2168.75" fill="#26384d">comparedPrint: List&lt;Baseline&gt;</text></g>
+<g data-row-index="3" data-row-y="2174.8" data-row-height="21.2"><line x1="2504.5" y1="2174.8" x2="2755.5" y2="2174.8" stroke="#d8e0eb" stroke-width="1"/><text x="2514.5" y="2189.9500000000003" fill="#26384d">printMessage: String</text></g>
+<g data-row-index="4" data-row-y="2196" data-row-height="21.2"><line x1="2504.5" y1="2196" x2="2755.5" y2="2196" stroke="#d8e0eb" stroke-width="1"/><text x="2514.5" y="2211.15" fill="#26384d">printBusy: Bool</text></g>
+</g>
+<g data-decl="Assistant" class="td-node" data-kind="record" data-x="2501" data-y="3066" data-width="227" data-height="225" filter="url(#td-ambient-shadow)">
+  <rect x="2501" y="3066" width="227" height="225" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2501" y="3066" width="227" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2501" y="3098.2" width="227" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2501" y="3066" width="4" height="225" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2511" y="3087.65" fill="#0b1326" font-weight="600">Assistant</text>
+  
+  <g data-row-index="0" data-row-y="3100.2" data-row-height="21.2"><line x1="2501" y1="3100.2" x2="2728" y2="3100.2" stroke="#d8e0eb" stroke-width="1"/><text x="2511" y="3115.35" fill="#26384d">aiEnabled: Bool</text></g>
+<g data-row-index="1" data-row-y="3121.4" data-row-height="21.2"><line x1="2501" y1="3121.4" x2="2728" y2="3121.4" stroke="#d8e0eb" stroke-width="1"/><text x="2511" y="3136.55" fill="#26384d">approved: Bool</text></g>
+<g data-row-index="2" data-row-y="3142.6" data-row-height="21.2"><line x1="2501" y1="3142.6" x2="2728" y2="3142.6" stroke="#d8e0eb" stroke-width="1"/><text x="2511" y="3157.75" fill="#26384d">bearer: String</text></g>
+<g data-row-index="3" data-row-y="3163.8" data-row-height="21.2"><line x1="2501" y1="3163.8" x2="2728" y2="3163.8" stroke="#d8e0eb" stroke-width="1"/><text x="2511" y="3178.9500000000003" fill="#26384d">question: String</text></g>
+<g data-row-index="4" data-row-y="3185" data-row-height="21.2"><line x1="2501" y1="3185" x2="2728" y2="3185" stroke="#d8e0eb" stroke-width="1"/><text x="2511" y="3200.15" fill="#26384d">replyText: String</text></g>
+<g data-row-index="5" data-row-y="3206.2" data-row-height="21.2"><line x1="2501" y1="3206.2" x2="2728" y2="3206.2" stroke="#d8e0eb" stroke-width="1"/><text x="2511" y="3221.35" fill="#26384d">aiFailure: String</text></g>
+<g data-row-index="6" data-row-y="3227.4" data-row-height="21.2"><line x1="2501" y1="3227.4" x2="2728" y2="3227.4" stroke="#d8e0eb" stroke-width="1"/><text x="2511" y="3242.55" fill="#26384d">configs: List&lt;AgentConfig&gt;</text></g>
+<g data-row-index="7" data-row-y="3248.6" data-row-height="21.2"><line x1="2501" y1="3248.6" x2="2728" y2="3248.6" stroke="#d8e0eb" stroke-width="1"/><text x="2511" y="3263.75" fill="#26384d">chosenConfig: String</text></g>
+<g data-row-index="8" data-row-y="3269.8" data-row-height="21.2"><line x1="2501" y1="3269.8" x2="2728" y2="3269.8" stroke="#d8e0eb" stroke-width="1"/><text x="2511" y="3284.9500000000003" fill="#26384d">asking: String</text></g>
+</g>
+<g data-decl="Demo" class="td-node" data-kind="record" data-x="2458" data-y="3331" data-width="180" data-height="162" filter="url(#td-ambient-shadow)">
+  <rect x="2458" y="3331" width="180" height="162" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2458" y="3331" width="180" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="3363.2" width="180" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="3331" width="4" height="162" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2468" y="3352.65" fill="#0b1326" font-weight="600">Demo</text>
+  
+  <g data-row-index="0" data-row-y="3365.2" data-row-height="21.2"><line x1="2458" y1="3365.2" x2="2638" y2="3365.2" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3380.35" fill="#26384d">demoCoverage: String</text></g>
+<g data-row-index="1" data-row-y="3386.4" data-row-height="21.2"><line x1="2458" y1="3386.4" x2="2638" y2="3386.4" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3401.55" fill="#26384d">demoNote: String</text></g>
+<g data-row-index="2" data-row-y="3407.6" data-row-height="21.2"><line x1="2458" y1="3407.6" x2="2638" y2="3407.6" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3422.75" fill="#26384d">demoAlerts: Bool</text></g>
+<g data-row-index="3" data-row-y="3428.8" data-row-height="21.2"><line x1="2458" y1="3428.8" x2="2638" y2="3428.8" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3443.9500000000003" fill="#26384d">demoSaved: Bool</text></g>
+<g data-row-index="4" data-row-y="3450" data-row-height="21.2"><line x1="2458" y1="3450" x2="2638" y2="3450" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3465.15" fill="#26384d">demoRevealed: Bool</text></g>
+<g data-row-index="5" data-row-y="3471.2" data-row-height="21.2"><line x1="2458" y1="3471.2" x2="2638" y2="3471.2" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3486.35" fill="#26384d">demoFinding: String</text></g>
+</g>
+<g data-decl="Columns" class="td-node" data-kind="record" data-x="2458" data-y="2609" data-width="173" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="2458" y="2609" width="173" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2458" y="2609" width="173" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="2641.2" width="173" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="2609" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2468" y="2630.65" fill="#0b1326" font-weight="600">Columns</text>
+  
+  <g data-row-index="0" data-row-y="2643.2" data-row-height="21.2"><line x1="2458" y1="2643.2" x2="2631" y2="2643.2" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2658.35" fill="#26384d">inspectorWidth: Int</text></g>
+<g data-row-index="1" data-row-y="2664.4" data-row-height="21.2"><line x1="2458" y1="2664.4" x2="2631" y2="2664.4" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="2679.55" fill="#26384d">snapshotWidth: Int</text></g>
+</g>
+<g data-decl="Phone" class="td-node" data-kind="record" data-x="2458" data-y="3533" data-width="188" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="2458" y="3533" width="188" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2458" y="3533" width="188" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="3565.2" width="188" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2458" y="3533" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2468" y="3554.65" fill="#0b1326" font-weight="600">Phone</text>
+  
+  <g data-row-index="0" data-row-y="3567.2" data-row-height="21.2"><line x1="2458" y1="3567.2" x2="2646" y2="3567.2" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3582.35" fill="#26384d">importFailure: String</text></g>
+<g data-row-index="1" data-row-y="3588.4" data-row-height="21.2"><line x1="2458" y1="3588.4" x2="2646" y2="3588.4" stroke="#d8e0eb" stroke-width="1"/><text x="2468" y="3603.55" fill="#26384d">importPick: String</text></g>
+</g>
+<g data-decl="Store" class="td-node" data-kind="record" data-x="2206" data-y="2822" data-width="180" data-height="310" filter="url(#td-ambient-shadow)">
+  <rect x="2206" y="2822" width="180" height="310" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="2206" y="2822" width="180" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2206" y="2854.2" width="180" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="2206" y="2822" width="4" height="310" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="2216" y="2843.65" fill="#0b1326" font-weight="600">Store</text>
+  
+  <g data-row-index="0" data-row-y="2856.2" data-row-height="21.2"><line x1="2206" y1="2856.2" x2="2386" y2="2856.2" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="2871.35" fill="#26384d">route: Route</text></g>
+<g data-row-index="1" data-row-y="2877.4" data-row-height="21.2"><line x1="2206" y1="2877.4" x2="2386" y2="2877.4" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="2892.55" fill="#26384d">focus: Focus</text></g>
+<g data-row-index="2" data-row-y="2898.6" data-row-height="21.2"><line x1="2206" y1="2898.6" x2="2386" y2="2898.6" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="2913.75" fill="#26384d">query: Query</text></g>
+<g data-row-index="3" data-row-y="2919.8" data-row-height="21.2"><line x1="2206" y1="2919.8" x2="2386" y2="2919.8" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="2934.9500000000003" fill="#26384d">activity: Activity</text></g>
+<g data-row-index="4" data-row-y="2941" data-row-height="21.2"><line x1="2206" y1="2941" x2="2386" y2="2941" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="2956.15" fill="#26384d">scan: Scan</text></g>
+<g data-row-index="5" data-row-y="2962.2" data-row-height="21.2"><line x1="2206" y1="2962.2" x2="2386" y2="2962.2" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="2977.35" fill="#26384d">review: Review</text></g>
+<g data-row-index="6" data-row-y="2983.4" data-row-height="21.2"><line x1="2206" y1="2983.4" x2="2386" y2="2983.4" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="2998.55" fill="#26384d">archive: Archive</text></g>
+<g data-row-index="7" data-row-y="3004.6" data-row-height="21.2"><line x1="2206" y1="3004.6" x2="2386" y2="3004.6" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="3019.75" fill="#26384d">prints: Prints</text></g>
+<g data-row-index="8" data-row-y="3025.8" data-row-height="21.2"><line x1="2206" y1="3025.8" x2="2386" y2="3025.8" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="3040.9500000000003" fill="#26384d">assistant: Assistant</text></g>
+<g data-row-index="9" data-row-y="3047" data-row-height="21.2"><line x1="2206" y1="3047" x2="2386" y2="3047" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="3062.15" fill="#26384d">demo: Demo</text></g>
+<g data-row-index="10" data-row-y="3068.2" data-row-height="21.2"><line x1="2206" y1="3068.2" x2="2386" y2="3068.2" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="3083.35" fill="#26384d">phone: Phone</text></g>
+<g data-row-index="11" data-row-y="3089.4" data-row-height="21.2"><line x1="2206" y1="3089.4" x2="2386" y2="3089.4" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="3104.55" fill="#26384d">clock: Clock</text></g>
+<g data-row-index="12" data-row-y="3110.6" data-row-height="21.2"><line x1="2206" y1="3110.6" x2="2386" y2="3110.6" stroke="#d8e0eb" stroke-width="1"/><text x="2216" y="3125.75" fill="#26384d">columns: Columns</text></g>
+</g>
+<g data-decl="Civil" class="td-node" data-kind="record" data-x="216" data-y="28" data-width="102" data-height="98" filter="url(#td-ambient-shadow)">
+  <rect x="216" y="28" width="102" height="98" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="216" y="28" width="102" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="216" y="60.2" width="102" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="216" y="28" width="4" height="98" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="226" y="49.65" fill="#0b1326" font-weight="600">Civil</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="216" y1="62.2" x2="318" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="226" y="77.35" fill="#26384d">year: Int</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="216" y1="83.4" x2="318" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="226" y="98.55" fill="#26384d">month: Int</text></g>
+<g data-row-index="2" data-row-y="104.60000000000001" data-row-height="21.2"><line x1="216" y1="104.60000000000001" x2="318" y2="104.60000000000001" stroke="#d8e0eb" stroke-width="1"/><text x="226" y="119.75" fill="#26384d">day: Int</text></g>
+</g>
+<g data-decl="PackageSourceKind" class="td-node" data-kind="union" data-x="1972" data-y="236" data-width="204" data-height="220" filter="url(#td-ambient-shadow)">
+  <rect x="1972" y="236" width="204" height="220" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="1972" y="236" width="204" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="1972" y="284.2" width="204" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="1972" y="236" width="4" height="220" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="1982" y="257.65" fill="#0b1326" font-weight="600">union PackageSourceKind</text>
+  <text x="2074" y="280.8" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="1972" y1="286.2" x2="2176" y2="286.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="286.2" data-row-height="21.2"><line x1="1972" y1="286.2" x2="2176" y2="286.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="301.35" fill="#26384d">◇ VendorAdvisories</text></g>
+<g data-row-index="1" data-row-y="307.4" data-row-height="21.2"><line x1="1972" y1="307.4" x2="2176" y2="307.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="322.55" fill="#26384d">◇ HomebrewMetadata</text></g>
+<g data-row-index="2" data-row-y="328.6" data-row-height="21.2"><line x1="1972" y1="328.6" x2="2176" y2="328.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="343.75000000000006" fill="#26384d">◇ OsvAdvisories</text></g>
+<g data-row-index="3" data-row-y="349.8" data-row-height="21.2"><line x1="1972" y1="349.8" x2="2176" y2="349.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="364.95000000000005" fill="#26384d">◇ GithubAdvisories</text></g>
+<g data-row-index="4" data-row-y="371" data-row-height="21.2"><line x1="1972" y1="371" x2="2176" y2="371" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="386.15000000000003" fill="#26384d">◇ CveRecords</text></g>
+<g data-row-index="5" data-row-y="392.2" data-row-height="21.2"><line x1="1972" y1="392.2" x2="2176" y2="392.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="407.35" fill="#26384d">◇ NvdRecords</text></g>
+<g data-row-index="6" data-row-y="413.4" data-row-height="21.2"><line x1="1972" y1="413.4" x2="2176" y2="413.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="428.55" fill="#26384d">◇ KevCatalog</text></g>
+<g data-row-index="7" data-row-y="434.59999999999997" data-row-height="21.2"><line x1="1972" y1="434.59999999999997" x2="2176" y2="434.59999999999997" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="449.75" fill="#26384d">◇ CertAdvisories</text></g>
+</g>
+<g data-decl="SourceCheckState" class="td-node" data-kind="union" data-x="1972" data-y="496" data-width="196" data-height="157" filter="url(#td-ambient-shadow)">
+  <rect x="1972" y="496" width="196" height="157" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="1972" y="496" width="196" height="50.2" rx="2" ry="2" fill="#eee5f8" stroke="none"/>
+  <rect x="1972" y="544.2" width="196" height="2" fill="#eee5f8" stroke="none"/>
+  <rect x="1972" y="496" width="4" height="157" rx="1" ry="1" fill="#7a3fd1"/>
+  <text x="1982" y="517.65" fill="#0b1326" font-weight="600">union SourceCheckState</text>
+  <text x="2070" y="540.8000000000001" fill="#7a3fd1" font-size="9" font-weight="700" text-anchor="middle" font-style="italic" letter-spacing="0.08em">ONE OF</text>
+  <line x1="1972" y1="546.2" x2="2168" y2="546.2" stroke="#d8e0eb" stroke-width="1"/>
+  <g data-row-index="0" data-row-y="546.2" data-row-height="21.2"><line x1="1972" y1="546.2" x2="2168" y2="546.2" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="561.35" fill="#26384d">◇ SourcePending</text></g>
+<g data-row-index="1" data-row-y="567.4" data-row-height="21.2"><line x1="1972" y1="567.4" x2="2168" y2="567.4" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="582.55" fill="#26384d">◇ SourceChecked</text></g>
+<g data-row-index="2" data-row-y="588.6" data-row-height="21.2"><line x1="1972" y1="588.6" x2="2168" y2="588.6" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="603.75" fill="#26384d">◇ SourceFailed</text></g>
+<g data-row-index="3" data-row-y="609.8" data-row-height="21.2"><line x1="1972" y1="609.8" x2="2168" y2="609.8" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="624.9499999999999" fill="#26384d">◇ SourceStale</text></g>
+<g data-row-index="4" data-row-y="631" data-row-height="21.2"><line x1="1972" y1="631" x2="2168" y2="631" stroke="#d8e0eb" stroke-width="1" stroke-dasharray="4 3"/><text x="1982" y="646.15" fill="#26384d">◇ SourceUnmapped</text></g>
+</g>
+<g data-decl="SourceDefinition" class="td-node" data-kind="record" data-x="1597" data-y="255" data-width="313" data-height="98" filter="url(#td-ambient-shadow)">
+  <rect x="1597" y="255" width="313" height="98" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="1597" y="255" width="313" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1597" y="287.2" width="313" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1597" y="255" width="4" height="98" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="1607" y="276.65000000000003" fill="#0b1326" font-weight="600">SourceDefinition</text>
+  
+  <g data-row-index="0" data-row-y="289.2" data-row-height="21.2"><line x1="1597" y1="289.2" x2="1910" y2="289.2" stroke="#d8e0eb" stroke-width="1"/><text x="1607" y="304.35" fill="#26384d">definitionProvider: PackageSourceKind</text></g>
+<g data-row-index="1" data-row-y="310.4" data-row-height="21.2"><line x1="1597" y1="310.4" x2="1910" y2="310.4" stroke="#d8e0eb" stroke-width="1"/><text x="1607" y="325.55" fill="#26384d">definitionEndpoint: String</text></g>
+<g data-row-index="2" data-row-y="331.6" data-row-height="21.2"><line x1="1597" y1="331.6" x2="1910" y2="331.6" stroke="#d8e0eb" stroke-width="1"/><text x="1607" y="346.75000000000006" fill="#26384d">definitionRecovery: String</text></g>
+</g>
+<g data-decl="SourceCheck" class="td-node" data-kind="record" data-x="1636" data-y="393" data-width="274" data-height="204" filter="url(#td-ambient-shadow)">
+  <rect x="1636" y="393" width="274" height="204" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="1636" y="393" width="274" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1636" y="425.2" width="274" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="1636" y="393" width="4" height="204" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="1646" y="414.65000000000003" fill="#0b1326" font-weight="600">SourceCheck</text>
+  
+  <g data-row-index="0" data-row-y="427.2" data-row-height="21.2"><line x1="1636" y1="427.2" x2="1910" y2="427.2" stroke="#d8e0eb" stroke-width="1"/><text x="1646" y="442.35" fill="#26384d">checkProvider: PackageSourceKind</text></g>
+<g data-row-index="1" data-row-y="448.4" data-row-height="21.2"><line x1="1636" y1="448.4" x2="1910" y2="448.4" stroke="#d8e0eb" stroke-width="1"/><text x="1646" y="463.55" fill="#26384d">checkEndpoint: String</text></g>
+<g data-row-index="2" data-row-y="469.6" data-row-height="21.2"><line x1="1636" y1="469.6" x2="1910" y2="469.6" stroke="#d8e0eb" stroke-width="1"/><text x="1646" y="484.75000000000006" fill="#26384d">checkIdentity: String</text></g>
+<g data-row-index="3" data-row-y="490.8" data-row-height="21.2"><line x1="1636" y1="490.8" x2="1910" y2="490.8" stroke="#d8e0eb" stroke-width="1"/><text x="1646" y="505.95000000000005" fill="#26384d">checkRetrieved: Int</text></g>
+<g data-row-index="4" data-row-y="512" data-row-height="21.2"><line x1="1636" y1="512" x2="1910" y2="512" stroke="#d8e0eb" stroke-width="1"/><text x="1646" y="527.15" fill="#26384d">checkPublished: Int</text></g>
+<g data-row-index="5" data-row-y="533.2" data-row-height="21.2"><line x1="1636" y1="533.2" x2="1910" y2="533.2" stroke="#d8e0eb" stroke-width="1"/><text x="1646" y="548.35" fill="#26384d">checkState: SourceCheckState</text></g>
+<g data-row-index="6" data-row-y="554.4" data-row-height="21.2"><line x1="1636" y1="554.4" x2="1910" y2="554.4" stroke="#d8e0eb" stroke-width="1"/><text x="1646" y="569.55" fill="#26384d">checkProblem: String</text></g>
+<g data-row-index="7" data-row-y="575.6" data-row-height="21.2"><line x1="1636" y1="575.6" x2="1910" y2="575.6" stroke="#d8e0eb" stroke-width="1"/><text x="1646" y="590.75" fill="#26384d">checkRecovery: String</text></g>
+</g>
+<g data-decl="Sections" class="td-node" data-kind="record" data-x="954" data-y="28" data-width="227" data-height="77" filter="url(#td-ambient-shadow)">
+  <rect x="954" y="28" width="227" height="77" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="954" y="28" width="227" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="954" y="60.2" width="227" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="954" y="28" width="4" height="77" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="964" y="49.65" fill="#0b1326" font-weight="600">Sections</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="954" y1="62.2" x2="1181" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="964" y="77.35" fill="#26384d">sectionKeys: List&lt;String&gt;</text></g>
+<g data-row-index="1" data-row-y="83.4" data-row-height="21.2"><line x1="954" y1="83.4" x2="1181" y2="83.4" stroke="#d8e0eb" stroke-width="1"/><text x="964" y="98.55" fill="#26384d">sectionTexts: List&lt;String&gt;</text></g>
+</g>
+<g data-decl="Opened" class="td-node" data-kind="record" data-x="29" data-y="28" data-width="165" data-height="56" filter="url(#td-ambient-shadow)">
+  <rect x="29" y="28" width="165" height="56" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="29" y="28" width="165" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="29" y="60.2" width="165" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="29" y="28" width="4" height="56" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="39" y="49.65" fill="#0b1326" font-weight="600">Opened</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="29" y1="62.2" x2="194" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="39" y="77.35" fill="#26384d">openedText: String</text></g>
+</g>
+<g data-decl="Imported" class="td-node" data-kind="record" data-x="340" data-y="28" data-width="180" data-height="56" filter="url(#td-ambient-shadow)">
+  <rect x="340" y="28" width="180" height="56" rx="2" ry="2" fill="#ffffff" stroke="#c5ced8" stroke-width="0"/>
+  <rect x="340" y="28" width="180" height="34.2" rx="2" ry="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="340" y="60.2" width="180" height="2" fill="#e6ecf4" stroke="none"/>
+  <rect x="340" y="28" width="4" height="56" rx="1" ry="1" fill="#0c7bb8"/>
+  <text x="350" y="49.65" fill="#0b1326" font-weight="600">Imported</text>
+  
+  <g data-row-index="0" data-row-y="62.2" data-row-height="21.2"><line x1="340" y1="62.2" x2="520" y2="62.2" stroke="#d8e0eb" stroke-width="1"/><text x="350" y="77.35" fill="#26384d">importedText: String</text></g>
+</g>
+</svg>

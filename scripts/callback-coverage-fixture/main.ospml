@@ -1,0 +1,7 @@
+// [UI-TESTING-CALLBACK-COVERAGE]: outputs prove the otherwise zero-hit mapper ran.
+namespace proof
+
+test ("higher-order mapping executes both record transforms", \() =>
+    rows = Steps::gather [Section(records = [Item(value = "first"), Item(value = "second")])]
+    expect ((listGet (listGet rows 0 ?: []) 0 ?: Item(value = "missing")).value, "first")
+    expect ((listGet (listGet rows 0 ?: []) 1 ?: Item(value = "missing")).value, "second"))

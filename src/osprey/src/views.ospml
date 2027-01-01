@@ -1,0 +1,199 @@
+// Implements [UI-SIGNALS] and [DESIGN-STATUS]: views read slices only through
+// signals, and status is never colour alone: every badge has text and a symbol.
+namespace vigil
+
+import ui::Lists
+import ui::Pick
+import ui::Ui
+
+(** Host-held evidence sections by area key. *)
+type Sections =
+    sectionKeys : List<string>
+    sectionTexts : List<string>
+
+type Opened =
+    openedText : string
+
+type Imported =
+    importedText : string
+
+(** Reads slices through signals, so a region refreshes only when a slice it read changed ([UI-SIGNALS]). *)
+module Watch
+    (** The route slice; a region that reads it refreshes when it changes ([UI-SIGNALS]). *)
+    export route () = perform Signal<Route>.read ()
+
+    (** The focus slice: the selected area and record. *)
+    export focus () = perform Signal<Focus>.read ()
+
+    (** The query slice: the search text and the list filters. *)
+    export query () = perform Signal<Query>.read ()
+
+    (** The activity slice: whether a scan is running, its progress and queued alerts. *)
+    export activity () = perform Signal<Activity>.read ()
+
+    (** The review slice: findings, the chosen one and its note. *)
+    export review () = perform Signal<Review>.read ()
+
+    (** The archive slice: kept snapshots and the opened one. *)
+    export archive () = perform Signal<Archive>.read ()
+
+    (** The fingerprint slice: baselines and the latest observation. *)
+    export prints () = perform Signal<Prints>.read ()
+
+    (** The assistant slice. *)
+    export assistant () = perform Signal<Assistant>.read ()
+
+    (** The design library's demonstration slice. *)
+    export demo () = perform Signal<Demo>.read ()
+
+    (** The iPhone import slice. *)
+    export phone () = perform Signal<Phone>.read ()
+
+    (** The clock slice: the host's UTC offset. *)
+    export clock () = perform Signal<Clock>.read ()
+
+    (** The splitter widths ([UI-COMPONENTS-SPLITTER]). *)
+    export columns () = perform Signal<Columns>.read ()
+
+    (** The host-held evidence sections, still encoded; `section` decodes one. *)
+    export sections () = perform Signal<Sections>.read ()
+
+    (** The opened snapshot's report text, held by the host. *)
+    export opened () = perform Signal<Opened>.read ()
+
+    (** The imported Mac report's text, held by the host. *)
+    export imported () = perform Signal<Imported>.read ()
+
+    (** The collected section for `area`, decoded only when a region that shows it rebuilds. *)
+    export section area =
+        held = sections ()
+        Codec::held (listGet held.sectionTexts (Lists::position (held.sectionKeys, \key => key == Areas::key area)) ?: "")
+
+(** Status badges whose text and symbol carry the meaning, never colour alone ([DESIGN-STATUS]). *)
+module Badges
+    (** Available means collected, partial and stale need review, failure is danger; denied and unsupported are grey because they say nothing either way. *)
+    export tone coverage = match coverage
+        Available => ui::Secondary
+        Partial => ui::Caution
+        Denied => ui::Secondary
+        Unsupported => ui::Secondary
+        Failed => ui::Danger
+        Stale => ui::Caution
+
+    named coverage = match coverage
+        Available => "Collected"
+        Partial => "Partial"
+        Denied => "Denied"
+        Unsupported => "Unsupported"
+        Failed => "Failed"
+        Stale => "Stale"
+
+    symbol coverage = match coverage
+        Available => "doc.text.magnifyingglass"
+        Partial => "circle.lefthalf.filled"
+        Denied => "hand.raised.fill"
+        Unsupported => "minus.circle"
+        Failed => "exclamationmark.circle.fill"
+        Stale => "clock.badge.exclamationmark"
+
+    (** A coverage badge whose text and symbol carry the state, never colour alone ([DESIGN-STATUS]). *)
+    export coverage<A> : Coverage -> ui::Node<A>
+    coverage value = Ui::badge (named value, symbol value, tone value)
+
+    (** A review item's assessment: orange for a warning, grey for exposure context ([SECURITY-ATTENTION]). *)
+    export rule<A> : Rule -> ui::Node<A>
+    rule value = match Attention::warning value
+        true => Ui::badge (Attention::title value, "exclamationmark.triangle.fill", ui::Caution)
+        false => Ui::badge (Attention::title value, "info.circle", ui::Secondary)
+
+    (** An advisory severity badge: review, high or critical, otherwise information. *)
+    export severity<A> : string -> ui::Node<A>
+    severity level = match level
+        "review" => Ui::badge ("Review", "magnifyingglass", ui::Caution)
+        "high" => Ui::badge ("High", "exclamationmark.triangle", ui::Danger)
+        "critical" => Ui::badge ("Critical", "exclamationmark.octagon.fill", ui::Danger)
+        _ => Ui::badge ("Information", "info.circle", ui::Secondary)
+
+(** Text styles and view helpers every page shares. *)
+module Shared
+    (** The Vigil brand mark node, resolved by the host from its bundled asset. *)
+    export brand<A> : Unit -> ui::Node<A>
+    brand () = ui::Image(imageSource = "brand", imageAlt = "Vigil", imageWidth = 0, imageHeight = 0)
+
+    (** A saved or live observation keeps its warning beside its title ([SECURITY-COVERAGE-HONESTY]). *)
+    export observation<A> : Evidence -> ui::Node<A>
+    observation record = Ui::column (listConcat (listConcat [headline record.heading, Ui::caption record.summary] (when (Rules::reviewable record.rule, Badges::rule record.rule))) (AppBadges::all record))
+
+    (** A small uppercase heading in the secondary tone. *)
+    export eyebrow<A> : string -> ui::Node<A>
+    eyebrow text = Ui::styled (text, ui::Eyebrow, ui::Secondary)
+
+    (** A page title. *)
+    export large<A> : string -> ui::Node<A>
+    large text = Ui::styled (text, ui::Large, ui::Primary)
+
+    (** A section title. *)
+    export title<A> : string -> ui::Node<A>
+    title text = Ui::styled (text, ui::Title, ui::Primary)
+
+    (** A heading within a section. *)
+    export heading<A> : string -> ui::Node<A>
+    heading text = Ui::styled (text, ui::Heading, ui::Primary)
+
+    (** Emphasised body text in the primary tone. *)
+    export callout<A> : string -> ui::Node<A>
+    callout text = Ui::styled (text, ui::Callout, ui::Primary)
+
+    (** A page's opening: an eyebrow, the page's title and a lead line ([DESIGN-FOUNDATIONS]). *)
+    export intro<A> : (string, string, string) -> ui::Node<A>
+    intro (kicker, text, lead) = Ui::column [eyebrow kicker, large text, Ui::styled (lead, ui::Lead, ui::Secondary), Guidebook::help ("Workspace guide", "workflows")]
+
+    (** A caption in the primary ink: a count or difference, not a qualification. *)
+    export note<A> : string -> ui::Node<A>
+    note text = Ui::styled (text, ui::Caption, ui::Primary)
+
+    (** Body text in the secondary tone. *)
+    export muted<A> : string -> ui::Node<A>
+    muted text = Ui::styled (text, ui::Body, ui::Secondary)
+
+    (** A headline, such as a record's name or a remedy. *)
+    export headline<A> : string -> ui::Node<A>
+    headline text = Ui::styled (text, ui::Headline, ui::Primary)
+
+    (** Monospaced text, such as a hash or path. *)
+    export mono<A> : string -> ui::Node<A>
+    mono text = Ui::styled (text, ui::Mono, ui::Primary)
+
+    (** Body text in the danger tone, for a failure. *)
+    export danger<A> : string -> ui::Node<A>
+    danger text = Ui::styled (text, ui::Body, ui::Danger)
+
+    (** `pane` beside its inspector `column` on the trailing side, divided by a splitter whose width every inspector shares ([UI-COMPONENTS-SPLITTER]). *)
+    export inspected : (ui::Node<Action>, ui::Node<Action>) -> ui::Node<Action>
+    inspected (pane, column) = Ui::aside (pane, ui::Trailing, column, (Watch::columns ()).inspectorWidth, Acts::size InspectorColumn)
+
+    (** `node` alone when `flag` holds, otherwise nothing, for building child lists. *)
+    export when<A> : (bool, ui::Node<A>) -> List<ui::Node<A>>
+    when (flag, node) = Pick::either (flag, [node], [])
+
+    (** `seconds` in the person's local time. *)
+    export local seconds = Time::show (seconds, (Watch::clock ()).offset)
+
+    // The rule's explanation and source are already shown as its advice; check receipts are shown under Checks performed.
+    shown item = item.factKey != "rule.explanation" && item.factKey != "rule.source" && startsWith item.factKey "check." == false && startsWith item.factKey "app." == false
+
+    (** A record's facts as label and value lines; an unobserved value reads `Unknown`, and the rule's explanation and source are left to its advice. *)
+    export facts<A> : Evidence -> List<ui::Node<A>>
+    facts record = mapList (filterList (record.facts, \item => shown item), \item => Ui::pair (item.factKey, Pick::either (item.factValue == "", "Unknown", item.factValue)))
+
+    (** [SECURITY-ATTENTION-ADVICE]: why a review item matters, what to do about it, then where to read more. *)
+    export advice<A> : Evidence -> ui::Node<A>
+    advice record =
+        given = Advise::evidence record
+        Ui::column [eyebrow "Why it matters", callout given.risk, eyebrow "What to do", headline given.remedy, Guidebook::help ("Warning guide & sources", "warnings")]
+
+(** Public website documentation; the repository source is the interim destination until hosting is configured ([WEBSITE-GUIDANCE]). *)
+module Guidebook
+    (** A descriptive information link to the matching website guide, with no device data in its address. *)
+    export help<A> : (string, string) -> ui::Node<A>
+    help (label, guide) = Ui::link (label, "https://github.com/Nimblesite/vigil/blob/main/website/src/docs/${guide}.md")

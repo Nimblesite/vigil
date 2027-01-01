@@ -1,0 +1,49 @@
+// [AGENT-PRIVACY-QUESTION-CONTEXT] An answer belongs only to the question actually sent.
+namespace vigiltests
+
+import ui::Doc
+
+(** Real assistant controls with synthetic transport completions; no model is invoked. *)
+module AssistantQuestionContext
+    changed session = Drive::post (session, Drive::chose ("assistant", Assisted::revision session, 4, "Explain a DIFFERENT warning"))
+
+    received session = Drive::deliver (session, Drive::completed (Drive::tickets session, "{\"status\":200}"), \key => Assisted::held ("", Assisted::reply (), key))
+
+    question session =
+        expect (Doc::text (Assisted::slice session, "question"), "Explain a DIFFERENT warning")
+        expect (Doc::flag (Assisted::slice session, "approved"), false)
+        expect (Doc::text (Assisted::slice session, "chosen"), Assisted::configId)
+        expect (Doc::text (Assisted::slice session, "reply"), "")
+
+    (** Editing during a request must cancel its owned ticket and reject its late answer. *)
+    export pending () =
+        sent = Assisted::sent (Assisted::ready ())
+        ticket = Drive::tickets sent
+        expect (ticket, "ask:1700000005")
+        edited = changed sent
+        question edited
+        expect (Doc::text (Assisted::slice edited, "asking"), "")
+        expect (Drive::tickets edited, "cancel")
+        expect (Doc::text (Assisted::request edited, "kind"), "cancel")
+        expect (Doc::text (Assisted::request edited, "target"), ticket)
+        late = Drive::deliver (edited, Drive::completed (ticket, "{\"status\":200}"), \key => Assisted::held ("", Assisted::reply (), key))
+        question late
+        expect (Drive::keys late, "")
+        expect (Drive::tickets late, "")
+
+    (** A genuinely completed answer displays normally, then disappears when its question changes. *)
+    export completed () =
+        answered = received (Assisted::sent (Assisted::ready ()))
+        expect (Assisted::answer answered, "It runs at login; review its signer.")
+        expect (Doc::text (Assisted::slice answered, "asking"), "")
+        edited = changed answered
+        question edited
+        expect (Drive::tickets edited, "")
+        expect (Assisted::answer edited, "No request has been sent.")
+        refused = Assisted::sent edited
+        expect (Drive::tickets refused, "")
+        expect (Assisted::failure refused, "AI disclosure was not approved")
+
+assistantQuestionContextSuite () =
+    test ("editing the question cancels the active AI request and prevents its answer appearing under another question", \() => AssistantQuestionContext::pending ())
+    test ("editing a completed question clears its old AI answer and requires fresh disclosure approval", \() => AssistantQuestionContext::completed ())

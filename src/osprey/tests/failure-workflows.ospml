@@ -1,0 +1,63 @@
+// [SECURITY-COLLECTORS-COMPLETIONS] [SECURITY-COVERAGE]: failures own real requests.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Flow
+import vigil::Stages
+
+(** Retains the collection-failure assertions through real launch/dispatch requests. *)
+module FailureWorkflows
+    processes apps =
+        expect (Snap::tickets apps, "scan:1:ps")
+        failed = Snap::ran (apps, "ps", 1, "", "ps: not permitted")
+        expect (Snap::told (Snap::section (failed, vigil::Processes)), "failed:0:ps exited 1: ps: not permitted")
+        garbled = Snap::ran (apps, "ps", 0, "garbage\n", "")
+        expect (Snap::told (Snap::section (garbled, vigil::Processes)), "failed:0:Unrecognized process snapshot format")
+        waiting = Snap::ran (apps, "ps", 0, "", "")
+        expect (Snap::tickets waiting, "scan:1:running")
+        unmatched = Snap::broke (waiting, "running", "NSWorkspace unavailable")
+        // [SECURITY-COLLECTORS-IDENTITY-RUNNING]: a failed enrichment is not successful empty evidence.
+        expect (Snap::told (Snap::section (unmatched, vigil::Processes)), "partial:0:Point-in-time process snapshot; no execution monitoring or behavior attribution. Running application metadata unavailable: NSWorkspace unavailable Retry the scan; application state remains unknown.")
+        stale = Snap::step (apps, Drive::failed ("scan:7:ps", "late"))
+        expect (length (Doc::items (Doc::field (stale.snapEnvelope, "slices"))), 0)
+        expect (Snap::tickets stale, "")
+        expect (Snap::summary (stale, vigil::Processes), "missing")
+
+    packages waiting =
+        denied = mapList (Doc::texts (Snap::request waiting, "paths"), \path => Mac::denied (path, "Operation not permitted"))
+        expect (Snap::tickets waiting, "scan:1:cellars")
+        cellar = Snap::listed (waiting, "cellars", denied)
+        expect (Snap::told (Snap::section (cellar, vigil::Packages)), "failed:0:/opt/homebrew/Cellar: Operation not permitted")
+        kegs = Snap::listed (waiting, "cellars", Mac::cellars ())
+        expect (Snap::tickets kegs, "scan:1:kegs")
+        // [SECURITY-COLLECTORS-RECEIPTS]: keg errors name actual requested formula paths.
+        paths = Doc::texts (Snap::request kegs, "paths")
+        expect (join paths ",", "/opt/homebrew/Cellar/jq,/opt/homebrew/Cellar/node,/opt/homebrew/Cellar/ripgrep,/opt/homebrew/Cellar/wget")
+        keg = Snap::listed (kegs, "kegs", mapList (paths, \path => Mac::denied (path, "Operation not permitted")))
+        expect (Snap::told (Snap::section (keg, vigil::Packages)), "failed:0:/opt/homebrew/Cellar/jq: Operation not permitted")
+
+    network waiting =
+        sockets = Mac::packages waiting
+        expect (Snap::tickets sockets, "scan:1:sockets")
+        failed = Snap::broke (sockets, "sockets", "lsof missing")
+        expect (Snap::told (Snap::section (failed, vigil::Network)), "failed:0:lsof missing")
+        listing = Mac::network sockets
+        expect (contains (Snap::tickets listing) "scan:1:history", true)
+        history = Snap::broke (listing, "history", "listing failed")
+        expect (listGet (Doc::texts (Snap::slice (history, "activity"), "alerts")) 0 ?: "", "listing failed")
+
+    noHome () =
+        handle ui::Slices
+            fetch _ => ""
+        context = ui::Context(now = 20, offset = 0, platform = "macos", home = "", arguments = [], hostDark = false)
+        nowhere = Stages::begin (context, vigil::Initial::store context, vigil::Files, [])
+        expect (Snap::told (Flow::collected (nowhere.writes, vigil::Files)), "failed:0:No folder to inspect: the host reported no home folder.")
+
+    (** Deliver genuine requested failures and an unrequested stale-result control. *)
+    export run () =
+        apps = Mac::apps (Snap::launched ())
+        processes apps
+        waiting = Mac::protection (Mac::files (Mac::startup (Mac::processes apps, "/usr/local/bin/good")))
+        packages waiting
+        network waiting
+        noHome ()

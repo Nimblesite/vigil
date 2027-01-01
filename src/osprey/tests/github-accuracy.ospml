@@ -1,0 +1,81 @@
+// [SECURITY-PACKAGES-SOURCES-GITHUB]: source syntax cannot suppress or invent warning leads.
+namespace vigiltests
+
+import ui::Doc
+import ui::Pick
+import vigil::Facts
+
+module GithubAccuracyLit
+    export kUnmappedBuild = "unmapped-build"
+
+(** Exercise hostile source metadata through the actual approved workflow. *)
+module GithubAccuracyRun
+    member (key, value, item) = match item
+        JsonMember name held => JsonMember name (Pick::either (name == key, value, held))
+
+    replaced (doc, key, value) = JsonObject (mapList (Doc::members doc, \item => member (key, value, item)))
+
+    run item = GithubPagesRun::completed (GithubSourceRun::started (), Doc::write (JsonArray [item]), "{\"status\":200,\"headers\":[]}")
+
+    (** Malformed and future withdrawal claims cannot silently remove applicable source leads. *)
+    export withdrawals () =
+        forEachList ["not-a-date", "2022-02-30T00:00:00Z", "2099-01-01T00:00:00Z", "2022-02-01T25:00:00Z", ""] (\stamp =>
+            done = run (replaced (GithubPagesRun::entry false, "withdrawn_at", JsonString stamp))
+            record = Snap::record (done, vigil::Packages, 0)
+            expect (Facts::get (record.facts, "github.complete"), "false")
+            expect (Facts::get (record.facts, "github.result"), "failed")
+            expect (Facts::get (record.facts, "github.withdrawn"), "")
+            expect (Facts::get (record.facts, "github.problem") != "", true)
+            expect (Snap::busy done, false)
+            GithubPagesRun::limited done)
+
+    ranged expression =
+        original = GithubPagesRun::entry false
+        item = listGet (Doc::items (Doc::field (original, "vulnerabilities"))) 0 ?: JsonNull
+        replaced (original, "vulnerabilities", JsonArray [replaced (item, "vulnerable_version_range", JsonString expression)])
+
+    evaluated (item, result, unresolved, advisory) =
+        done = run item
+        record = Snap::record (done, vigil::Packages, 0)
+        expect (Facts::get (record.facts, "github.complete"), "true")
+        expect (Facts::get (record.facts, "github.result"), result)
+        expect (Facts::get (record.facts, "github.unresolved"), unresolved)
+        expect (Facts::get (record.facts, "github.advisories"), advisory)
+        expect (Facts::get (record.facts, "github.query"), vigil::GithubHTTP::feed)
+        expect (Facts::get (record.facts, "github.retrieved"), "1700000006")
+        expect (Snap::busy done, false)
+        GithubPagesRun::limited done
+
+    (** Unsupported clauses invalidate an expression, even alongside a recognized comparison. *)
+    export unsupported () =
+        forEachList ["< 1.22.13 || gibberish", "< 1.0.0, gibberish", "< 1.22.13-beta.1", "< 1.22.13 ||", "<= 1.22.12, "] (\expression =>
+            evaluated (ranged expression, GithubAccuracyLit::kUnmappedBuild, "1", ""))
+
+    (** Every comparison boundary is evaluated through the approved source workflow. *)
+    export comparisons () =
+        forEachList ["<= 1.22.12", ">= 1.22.12", "> 1.22.11", "= 1.22.12", "1.22.12", "< 1.22.13", ">= 1.22.12, < 1.22.13", "< 1.0.0 || = 1.22.12"] (\expression =>
+            evaluated (ranged expression, "upstream-version-match", "0", "GHSA-mpwj-fcr6-x34c"))
+        forEachList ["< 1.22.12", "> 1.22.12", "<= 1.22.11", ">= 1.22.13", "= 1.22.11", "1.22.13", ">= 1.22.12, < 1.22.12", "< 1.0.0 || > 2.0.0"] (\expression =>
+            evaluated (ranged expression, "no-upstream-version-match", "0", ""))
+
+    (** Bounded range evaluation and missing repository provenance stay explicitly unknown. *)
+    export constraints () =
+        clauses = mapList (range (0, 8) |> toList, \_ => ">= 1.0.0")
+        forEachList [", ", " || "] (\separator =>
+            evaluated (ranged (join clauses separator), "upstream-version-match", "0", "GHSA-mpwj-fcr6-x34c")
+            evaluated (ranged (join (listAppend clauses ">= 1.0.0") separator), GithubAccuracyLit::kUnmappedBuild, "1", ""))
+        forEachList [JsonNull, JsonString "https://github.com/other/yarn"] (\repository =>
+            evaluated (replaced (GithubPagesRun::entry false, "source_code_location", repository), GithubAccuracyLit::kUnmappedBuild, "1", ""))
+
+githubRangeBoundarySuite () =
+    test ("GitHub range comparisons preserve inclusive and exclusive boundaries through the approved workflow", \() => GithubAccuracyRun::comparisons ())
+    test ("GitHub range budgets and repository provenance retain unknown applicability", \() => GithubAccuracyRun::constraints ())
+
+githubAccuracySuite () =
+    githubRangeBoundarySuite ()
+    test ("malformed or future GitHub withdrawals cannot certify a complete negative source query", \() => GithubAccuracyRun::withdrawals ())
+    test ("unsupported GitHub range syntax cannot produce a positive or negative applicability result", \() => GithubAccuracyRun::unsupported ())
+
+githubFullAcceptanceSuite () =
+    githubAcceptanceSuite ()
+    githubAccuracySuite ()

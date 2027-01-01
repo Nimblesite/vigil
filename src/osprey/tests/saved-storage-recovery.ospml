@@ -1,0 +1,79 @@
+// [SECURITY-EVIDENCE-STORED-RECOVERY] Every failed launch read names its recovery target.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Regions
+
+module SavedStorageRecoveryLit
+    export kStorageDenied = "Synthetic storage permission denied"
+
+(** Owned capability errors followed by real navigation; no device files are accessed. *)
+module SavedStorageRecovery
+    ready () =
+        first = Snap::openWith (Drive::launch ("macos", 0, "[]"), [], Regions::render)
+        expect (Snap::tickets first, TestLit::kLoadFindings)
+        done = Snap::step (first, Drive::completed (TestLit::kLoadFindings, TestLit::kFoundFalse))
+        expect (Snap::tickets done, TestLit::kLoadBaselines)
+        expect (Snap::alerts done, "")
+        done
+
+    history session =
+        done = Snap::step (session, Drive::completed (TestLit::kLoadBaselines, TestLit::kFoundFalse))
+        expect (Snap::tickets done, TestLit::kLoadHistory)
+        expect (Doc::text (Snap::request done, "name"), "history")
+        done
+
+    latest session =
+        done = Snap::step (history session, Drive::completed (TestLit::kLoadHistory, "{\"names\":[]}"))
+        expect (Snap::tickets done, "load:latest")
+        expect (Doc::text (Snap::request done, "name"), "latest.json")
+        done
+
+    (** Preserve the original cause, provide a concrete target/action and retain the alert across navigation. *)
+    export rejected (session, ticket, target, next) =
+        failed = Snap::step (session, Drive::failed (ticket, SavedStorageRecoveryLit::kStorageDenied))
+        expect (Snap::tickets failed, next)
+        expect (length (Snap::findings failed), 0)
+        dialog = Snap::rendered (failed, "alert")
+        expect (Doc::flag (dialog, "visible"), true)
+        message = Doc::text (dialog, "message")
+        expect (contains message SavedStorageRecoveryLit::kStorageDenied, true)
+        expect (contains message target, true)
+        expect (contains message "Reopen Vigil to retry", true)
+        review = Snap::chose (failed, "sidebar", 0, "review")
+        expect (Doc::text (Doc::field (Snap::store review, "route"), "tab"), "review")
+        expect (contains (Snap::alerts review) message, true)
+        overview = Snap::chose (review, "sidebar", 0, "attention")
+        expect (Doc::text (Doc::field (Snap::store overview, "route"), "tab"), "attention")
+        expect (Snap::held (overview, TestLit::kOutFindings), "")
+
+    (** A failed baseline read keeps its file target and recovery action visible. *)
+    export baselines () =
+        first = ready ()
+        expect (Doc::text (Snap::request first, "name"), "baselines.json")
+        rejected (first, TestLit::kLoadBaselines, "baselines.json", TestLit::kLoadHistory)
+
+    (** A failed history listing identifies the source folder without inventing an empty archive. *)
+    export archived () = rejected (history (ready ()), TestLit::kLoadHistory, "history", "load:latest")
+
+    (** A failed previous-snapshot read retains recovery guidance through automatic collection. *)
+    export previous () =
+        failed = Snap::step (latest (ready ()), Drive::failed ("load:latest", SavedStorageRecoveryLit::kStorageDenied))
+        expect (Snap::busy failed, true)
+        expect (Snap::tickets failed != "load:latest", true)
+        message = Doc::text (Snap::rendered (failed, "alert"), "message")
+        expect (contains message SavedStorageRecoveryLit::kStorageDenied, true)
+        expect (contains message "latest.json", true)
+        expect (contains message "Reopen Vigil to retry", true)
+        review = Snap::chose (failed, "sidebar", 0, "review")
+        expect (Doc::text (Doc::field (Snap::store review, "route"), "tab"), "review")
+        expect (contains (Snap::alerts review) message, true)
+        overview = Snap::chose (review, "sidebar", 0, "attention")
+        expect (Doc::text (Doc::field (Snap::store overview, "route"), "tab"), "attention")
+        expect (length (Snap::findings overview), 0)
+        expect (Snap::held (overview, TestLit::kOutFindings), "")
+
+savedStorageRecoverySuite () =
+    test ("a denied baseline load names its file and retry action through review navigation", \() => SavedStorageRecovery::baselines ())
+    test ("a denied snapshot-history listing names its folder and retry action through review navigation", \() => SavedStorageRecovery::archived ())
+    test ("a denied latest-snapshot load names its file and keeps the retry action through initial collection", \() => SavedStorageRecovery::previous ())

@@ -1,0 +1,10 @@
+// [DELIVERY-RELEASE-TOOLCHAIN]: minimal public ABI, without device evidence.
+namespace app
+
+(** Preserve a Unicode string across the host boundary. *)
+start : string -> string
+start source = source
+
+(** Allocate a result while preserving both borrowed host inputs. *)
+dispatch : (string, string) -> string
+dispatch (saved, event) = "${saved}${event}"

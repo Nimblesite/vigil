@@ -1,0 +1,35 @@
+// [SECURITY-CHECK-PROVENANCE]: historic checks are inspectable, not current passes.
+namespace vigiltests
+
+import ui::Doc
+
+(** Real history selection with a synthetic stored report. *)
+module HistoryCheckProof
+    held key = ui::Pick::either (key == "history/open", PhoneCheckProof::report (), "")
+
+    (** Select the existing rendered row, not an invented event ordinal. *)
+    export selected () =
+        picked = Archived::picked (Archived::listed (Archived::listing (Archived::mixed ())))
+        shown = Archived::read (picked, "{\"found\":true}", PhoneCheckProof::report ())
+        rows = Shown::part (Shown::part (Archived::pane shown, 1), 2)
+        expect (Doc::text (rows, "kind"), "rows")
+        match Doc::text (rows, "kind") == "rows"
+            false => shown
+            true => Drive::deliver (shown, Drive::chose ("history", Drive::revision (shown, "history"), Doc::number (rows, "event"), "apps|shared"), held)
+
+    (** Return through the actual back control and retain the validated report. *)
+    export back selected =
+        control = Shown::part (Archived::pane selected, 0)
+        expect (Doc::text (control, "label"), "Back to snapshot")
+        Drive::deliver (selected, Drive::tap ("history", Drive::revision (selected, "history"), Doc::number (control, "event")), held)
+
+historyCheckDetailsSuite () =
+    test ("history can drill into exact check evidence and return without claiming a current pass", \() =>
+        selected = HistoryCheckProof::selected ()
+        pane = Doc::write (Archived::pane selected)
+        expect (contains pane "App-only evidence", true)
+        expect (contains pane "Startup-only evidence", false)
+        expect (contains pane "Checks performed", true)
+        expect (contains pane "Unverified historical snapshot", true)
+        restored = HistoryCheckProof::back selected
+        expect (Shown::kinds (Archived::pane restored), "section,section"))

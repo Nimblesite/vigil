@@ -1,0 +1,24 @@
+// [SECURITY-PACKAGES-SOURCES-NVD]: the current public source must yield actual applicable candidates.
+namespace nvdsource
+
+import ui::Doc
+import ui::Lists
+import vigil::Nvd
+
+included (assessment, id) = Lists::any (assessment.assessmentMatches, \cve => Doc::text (cve, "id") == id)
+
+(** Source contract only; upstream version matches do not prove downstream build applicability. *)
+verify () =
+    text = input ()
+    test ("current public NVD product candidates include the actual zlib range without matching its fixed version", \() =>
+        match Nvd::read text
+            Error problem =>
+                print problem
+                expect ("supported complete public NVD response", problem)
+            Success page =>
+                expect (Doc::number (page, "totalResults") > 0, true)
+                expect (Doc::number (page, "startIndex"), 0)
+                expect (length (Doc::items (Doc::field (page, "vulnerabilities"))), Doc::number (page, "totalResults"))
+                environment = vigil::CpeContext(contextOs = "cpe:2.3:o:apple:macos:13.0.0", contextNames = [])
+                expect (included (Nvd::assessment (page, "cpe:2.3:a:zlib:zlib:1.2.12:*:*:*:*:macos:*:*", environment), "CVE-2022-37434"), true)
+                expect (included (Nvd::assessment (page, "cpe:2.3:a:zlib:zlib:1.2.13:*:*:*:*:macos:*:*", environment), "CVE-2022-37434"), false))

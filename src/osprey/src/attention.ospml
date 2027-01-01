@@ -1,0 +1,175 @@
+// Implements [SECURITY-ATTENTION], [SECURITY-COVERAGE-NEXT] and [DESIGN-STATUS]: one place that
+// lists every abnormal observation across collected areas, warnings first,
+// and every area whose coverage cannot support a conclusion. A flag is a lead
+// to review, never a malware verdict; an unchecked area is not a clean one.
+namespace vigil
+
+import ui::Lists
+import ui::Pick
+import ui::Ui
+
+(** One review item, kept with the area it was collected from. *)
+type Flag =
+    flagArea : Area
+    flagged : Evidence
+
+(** An area whose evidence is missing or incomplete; `gapHeld` says whether it holds evidence within stated limits. *)
+type Gap =
+    gapArea : Area
+    gapState : string
+    gapHeld : bool
+
+(** What needs a look: flags raised by collected sections, their titles and counts, and which coverage states hold evidence ([SECURITY-ATTENTION]). *)
+module Attention
+    (** Warnings report a failure or a change; sandbox exposure is context that legitimate software shares. *)
+    export warning rule = match rule
+        SandboxExposure => false
+        _ => Rules::reviewable rule
+
+    (** The reader-facing name of a review rule. *)
+    export title rule = match rule
+        PackageVulnerability => "Known vulnerability reported"
+        PackageCheckIncomplete => "Package check incomplete"
+        AppVulnerability => "Known vulnerability in this version"
+        KnownExploited => "Exploited vulnerability installed"
+        SignatureReview => "Signature did not validate"
+        HiddenStartup => "Startup item in a hidden path"
+        ProtectionDisabled => "Protection reported off"
+        SandboxExposure => "Runs outside the app sandbox"
+        _ => "Information"
+
+    suppressed (findings, area, item) = Lists::any (findings, \finding => finding.findingId == Findings::identity (area, item) && finding.status == Suppressed)
+
+    flags : (Section, List<Finding>) -> List<Flag>
+    // [SECURITY-COVERAGE-HONESTY]: hiding a screen must never erase known warnings.
+    flags (section, findings) = mapList (filterList (section.records, \item => Rules::reviewable item.rule && suppressed (findings, section.area, item) == false), \item => Flag(flagArea = section.area, flagged = item))
+
+    // [SECURITY-COLLECTORS-RECEIPTS]: failed or partial observation cannot erase a warning.
+    previous finding =
+        item = finding.subject
+        Flag(flagArea = finding.findingArea, flagged = item(summary = "Previously reported warning; current state unverified. ${item.summary}", facts = Facts::set (item.facts, "evidence.state", "previously-reported")))
+
+    missing (found, finding) = finding.status != Resolved && finding.status != Suppressed && Rules::reviewable finding.subject.rule && Lists::any (found, \flag => Findings::identity (flag.flagArea, flag.flagged) == finding.findingId) == false
+
+    (** Every unsuppressed review item across `sections`, warnings before exposure context. *)
+    export collect : (List<Section>, List<Finding>) -> List<Flag>
+    collect (sections, findings) =
+        observed = Lists::flatten (mapList (sections, \section => flags (section, findings)))
+        found = listConcat observed (mapList (filterList (findings, \finding => missing (observed, finding)), previous))
+        listConcat (filterList (found, \flag => warning flag.flagged.rule)) (filterList (found, \flag => warning flag.flagged.rule == false))
+
+    (** How many flags are warnings, as opposed to exposure context. *)
+    export warnings : List<Flag> -> int
+    warnings found = length (filterList (found, \flag => warning flag.flagged.rule))
+
+    (** How many warnings were flagged in `area`. *)
+    export count : (List<Flag>, Area) -> int
+    count (found, area) = length (filterList (found, \flag => flag.flagArea == area && warning flag.flagged.rule))
+
+    // Partial and stale areas hold evidence within stated limits; denied, unsupported and failed ones hold none.
+    (** True when a coverage state means evidence was collected, even partially or stale. *)
+    export gathered coverage = match coverage
+        Available => true
+        Partial => true
+        Stale => true
+        Denied => false
+        Unsupported => false
+        Failed => false
+
+    gap : (Area, List<Section>) -> List<Gap>
+    gap (area, sections) = match Lists::find (sections, \section => section.area == area)
+        Error _ => [Gap(gapArea = area, gapState = "not collected", gapHeld = false)]
+        Success section => Pick::either (section.coverage == Available, [], [Gap(gapArea = area, gapState = Coverages::key section.coverage, gapHeld = gathered section.coverage)])
+
+    (** Areas that were never collected or whose coverage is not available. *)
+    export gaps : List<Section> -> List<Gap>
+    gaps sections = Lists::flatten (mapList (Areas::all (), \area => gap (area, sections)))
+
+    (** A row key naming the area and evidence, so choosing a flag can open it in the workspace. *)
+    export key flag = "${Areas::key flag.flagArea}|${flag.flagged.evidenceId}"
+
+    (** The focus a flag's key names: the area key and the evidence id, joined by `|`. An unknown area falls back to Apps. *)
+    export focus text =
+        parts = split text "|" ?: []
+        Focus(focusArea = Areas::named (listGet parts 0 ?: "") ?: Apps, picked = join (Lists::slice (parts, 1, length parts)) "|")
+
+(** The overview page. *)
+module AttentionPage
+    present area = match Watch::section area
+        Success section => [section]
+        Error _ => []
+
+    collected () = Lists::flatten (mapList (Areas::all (), \area => present area))
+
+    (** The flags raised by collected sections, read through signals. *)
+    export current () = Attention::collect (collected (), (Watch::review ()).findings)
+
+    banner (found, warned) = match warned > 0
+        true => Ui::styled (Pick::either (warned == 1, "1 warning needs a look.", "${warned} warnings need a look."), ui::Lead, ui::Caution)
+        false => Ui::styled (Pick::either (length found > 0, "No warnings from implemented rules · ${length found} exposure notes. Safety unknown.", "No findings from implemented rules. Safety unknown."), ui::Lead, ui::Secondary)
+
+    hero (found, activity) = Ui::column [Shared::eyebrow "Your device. In plain sight.", Ui::styled ("Security checks", ui::Display, ui::Primary), banner (found, Attention::warnings found), Workspace::progress activity, Ui::styled (Availability::warning, ui::Body, ui::Secondary)]
+
+    // One segment per area: grey where nothing was collected ([DESIGN-STATUS]).
+    segment (sections, area) = match Lists::find (sections, \section => section.area == area)
+        Error _ => ui::Secondary
+        Success section => Badges::tone section.coverage
+
+    gaps sections = filterList (Attention::gaps sections, \item => Availability::visible item.gapArea)
+
+    // Gaps are named in text, not colour alone: an unchecked area is not a clean one.
+    limits sections =
+        limited = filterList (gaps sections, \item => item.gapHeld)
+        held = Pick::either (length limited == 0, "", "Collected within stated limits: ${join (mapList (limited, \item => Areas::title item.gapArea)) ", "}. Each area's page states its limits. ")
+        Pick::either (length (gaps sections) == 0, "All listed observation scopes collected. Review each check and its evidence.", "${held}An unchecked area is not a clean one.")
+
+    // An area with no evidence says how to collect it and offers that step ([SECURITY-COVERAGE-NEXT]).
+    step (item, idle) =
+        offered = Workspace::remedies (item.gapArea, idle)
+        listConcat [Ui::row [Ui::label (Areas::title item.gapArea, Areas::symbol item.gapArea), ui::Spacer, Shared::muted item.gapState], Ui::caption (Workspace::recovery (item.gapArea, item.gapState))] (listConcat (Shared::when (length offered > 0, Ui::row offered)) (Shared::when (item.gapHeld, Ui::caption (Workspace::cause item.gapArea))))
+
+    coverage (sections, idle) =
+        total = length (Availability::areas ())
+        count = length (filterList (sections, \section => Availability::visible section.area && Attention::gathered section.coverage))
+        // Counts describe collected observations, never a security pass.
+        headline = Ui::row [Shared::title "${count} of ${total} observation areas collected", ui::Spacer, Guidebook::help ("Coverage guide", "coverage")]
+        steps = mapList (listConcat (filterList (gaps sections, \item => item.gapHeld == false)) (filterList (gaps sections, \item => item.gapHeld)), \item => Ui::column (step (item, idle)))
+        Ui::section ("Collection coverage", limits sections, listConcat [headline, ui::Segments(tones = mapList (Availability::areas (), \area => segment (sections, area)), label = "${count} of ${total} collection areas collected")] steps)
+
+    historical flag = Shared::when (Facts::get (flag.flagged.facts, "evidence.state") == "previously-reported", Ui::caption "Previously reported · current state unverified.")
+
+    flagRow : Flag -> ui::Row<Action>
+    flagRow flag = Ui::entry (Attention::key flag, Areas::symbol flag.flagArea, "", Ui::column (listConcat [Ui::caption (Areas::title flag.flagArea), Shared::headline flag.flagged.heading, Badges::rule flag.flagged.rule] (historical flag)))
+
+    listed (found, focus) = match length found == 0
+        true => Ui::empty ("questionmark.shield", "No findings from implemented rules", "No findings does not establish safety. Review the performed checks, their evidence and timestamps.")
+        false => Ui::rows (mapList (Lists::slice (found, 0, Workspace::limit), \flag => flagRow flag), "${Areas::key focus.focusArea}|${focus.picked}", Acts::move PickAttention)
+
+    worth (found, focus) = Ui::column [Ui::row [Shared::heading "Worth your attention", ui::Spacer, Shared::muted "${length found} findings"], listed (found, focus)]
+
+    // Only a chosen flag offers to open it: the open action follows the chosen focus.
+    opening (flag, chosen) = Shared::when (chosen && Availability::visible flag.flagArea, Ui::button ("Open in ${Areas::title flag.flagArea}", "arrow.right.circle", Acts::collect OpenRecord))
+
+    inspected (flag, chosen) = Ui::section ("Evidence inspector", Pick::either (chosen, "A flag is a lead to review, never a malware verdict.", "Showing the first warning. Choose a finding to open it. A flag is a lead to review, never a malware verdict."), Lists::flatten [
+        [Ui::icon (Areas::symbol flag.flagArea), Shared::title flag.flagged.heading, Badges::rule flag.flagged.rule], historical flag, [Shared::advice flag.flagged], opening (flag, chosen), [ui::Divider,
+        Ui::pair ("Source", flag.flagged.source), Ui::pair ("Observed", Workspace::observed flag.flagged), Ui::pair ("Detail", flag.flagged.summary), CheckDetails::view (flag.flagArea, flag.flagged), WarningAI::view (flag.flagArea, flag.flagged)],
+    ])
+
+    // Until a flag is chosen the first one is inspected, so the top warning's advice is in view without a click.
+    inspector (found, focus) = match Lists::find (found, \flag => flag.flagArea == focus.focusArea && flag.flagged.evidenceId == focus.picked)
+        Success flag => inspected (flag, true)
+        Error _ => match Lists::find (found, \_ => true)
+            Success flag => inspected (flag, false)
+            Error _ => Ui::section ("Evidence inspector", "", [Shared::muted "Nothing flagged to inspect."])
+
+    footer () = Ui::row [Ui::caption "Local by default. AI is optional.", ui::Spacer, Shared::eyebrow "Read-only snapshots"]
+
+    (** The overview: what was collected, what needs a look, and the first warning's advice beside the list ([SECURITY-ATTENTION]). *)
+    export page : Unit -> ui::Node<Action>
+    page () =
+        activity = Watch::activity ()
+        sections = collected ()
+        found = Attention::collect (sections, (Watch::review ()).findings)
+        focus = Watch::focus ()
+        scan = Ui::action ("Scan again", "arrow.clockwise", ui::Prominent, activity.busy == false, Acts::collect Refresh)
+        Ui::screen ("Overview", "", [scan], [hero (found, activity), coverage (sections, activity.busy == false), Shared::inspected (worth (found, focus), inspector (found, focus)), footer ()])

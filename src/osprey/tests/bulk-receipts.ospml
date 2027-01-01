@@ -1,0 +1,98 @@
+// [SECURITY-COLLECTORS-RECEIPTS]: missing bulk rows are not evidence of absence.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Rules
+
+module BulkReceiptsLit
+    export kUserLaunchAgents = "/Users/test/Library/LaunchAgents"
+    export kLibraryLaunchagents = "/Library/LaunchAgents"
+    export kLibraryLaunchdaemons = "/Library/LaunchDaemons"
+    export kLaunchPlists = "launch-plists"
+    export kLaunchRoots = "launch-roots"
+
+(** Reach real startup requests and inspect their completed coverage through the UI. *)
+module BulkReceipt
+    (** Reach the exact launch-directory request through the real scan. *)
+    export asked () =
+        waiting = Mac::processes (Mac::apps (Snap::launched ()))
+        expect (Snap::tickets waiting, "scan:1:launch-roots")
+        expect (length (Doc::texts (Snap::request waiting, "paths")), 3)
+        waiting
+
+    (** A readable launch definition and two explicitly absent roots. *)
+    export roots () = [Mac::folder (BulkReceiptsLit::kUserLaunchAgents, [Mac::entry ("agent.plist", "/Users/test/Library/LaunchAgents/agent.plist", false, false, false)]), Mac::missing BulkReceiptsLit::kLibraryLaunchagents, Mac::missing BulkReceiptsLit::kLibraryLaunchdaemons]
+
+    (** Follow the actual next request; the unfixed collector asks to read an empty list. *)
+    export settled session = match contains (Snap::tickets session) ":launch-plists"
+        true => Snap::read (session, BulkReceiptsLit::kLaunchPlists, "work/plists", [])
+        false => session
+
+    (** Finish the remaining real capabilities after the startup result. *)
+    export finish session = Mac::network (Mac::packages (Mac::protection (Mac::files session)))
+
+    (** Complete later checks and inspect the failed startup result through real navigation. *)
+    export failed observed =
+        expect (Snap::summary (observed, vigil::Startup), "failed:0")
+        expect (contains (Snap::reason (observed, vigil::Startup)) "Malformed collection receipt", true)
+        expect (Snap::tickets observed, "scan:1:files")
+        finished = finish observed
+        expect (Snap::busy finished, false)
+        selected = Snap::chose (finished, "sidebar", 0, "startup")
+        expect (Doc::text (Snap::slice (selected, "focus"), "area"), "startup")
+        page = Doc::write (Snap::rendered (selected, TestLit::kInvestigation))
+        expect (contains page "Malformed collection receipt", true)
+        expect (contains page "Retry", true)
+
+    (** Deliver a malformed directory body through its current generation ticket. *)
+    export malformedRoots payload =
+        delivered = Snap::done (Snap::hold (asked (), "work/listing", payload), BulkReceiptsLit::kLaunchRoots, "{}")
+        failed (settled delivered)
+
+    (** Omit or corrupt the response to a genuinely requested definition read. *)
+    export malformedPlists payload =
+        waiting = Snap::listed (asked (), BulkReceiptsLit::kLaunchRoots, roots ())
+        expect (length (Doc::texts (Snap::request waiting, "paths")), 1)
+        done = Snap::done (Snap::hold (waiting, "work/plists", payload), BulkReceiptsLit::kLaunchPlists, "{}")
+        failed done
+
+bulkReceiptSuite () =
+    test ("malformed or missing launch-directory rows cannot become collected empty startup evidence", \() =>
+        forEachList ["not JSON", "{}", "{\"paths\":[]}"] BulkReceipt::malformedRoots)
+    test ("missing requested launch-plist rows cannot hide the unexamined startup definition", \() =>
+        forEachList ["not JSON", "{}", "{\"files\":[]}"] BulkReceipt::malformedPlists)
+    test ("explicitly absent launch roots and an actually requested empty read remain valid", \() =>
+        absent = mapList ([BulkReceiptsLit::kUserLaunchAgents, BulkReceiptsLit::kLibraryLaunchagents, BulkReceiptsLit::kLibraryLaunchdaemons], Mac::missing)
+        waiting = Snap::listed (BulkReceipt::asked (), BulkReceiptsLit::kLaunchRoots, absent)
+        expect (Snap::tickets waiting, "scan:1:launch-plists")
+        expect (length (Doc::texts (Snap::request waiting, "paths")), 0)
+        done = Snap::read (waiting, BulkReceiptsLit::kLaunchPlists, "work/plists", [])
+        expect (Snap::summary (done, vigil::Startup), "available:0")
+        expect (Snap::tickets done, "scan:1:files"))
+
+(** Previously reported warnings and change counts require evidence across failures. *)
+bulkHistoricalCase () =
+    test ("failed startup collection retains its unresolved warning in Overview without claiming removals", \() =>
+        first = Mac::snapshot (Snap::launched (), "/Users/test/.hidden/agent")
+        expect (contains (Doc::write (Snap::rendered (first, "attention"))) "com.example.agent", true)
+        waiting = Mac::processes (Mac::apps (Snap::toolbar (first, 0)))
+        failed = BulkReceipt::settled (Snap::done (Snap::hold (waiting, "work/listing", "{}"), BulkReceiptsLit::kLaunchRoots, "{}"))
+        expect (Snap::summary (failed, vigil::Startup), "failed:0")
+        done = BulkReceipt::finish failed
+        stored = filterList (Snap::findings done, \item => Doc::text (item, "rule") == "hidden-startup")
+        expect (length stored, 1)
+        expect (Doc::text (listGet stored 0 ?: JsonNull, "status"), "new")
+        expect (contains (Doc::write (Snap::rendered (done, "attention"))) "com.example.agent", true)
+        expect (Doc::number (Snap::slice (done, "activity"), "differences"), 0))
+
+(** Already observed warnings survive incomplete enumeration, with explicit scope. *)
+bulkLimitCase () =
+    test ("a clipped launch-directory result remains partial while its observed hidden target still warns", \() =>
+        root = Doc::parse (listGet (BulkReceipt::roots ()) 0 ?: "")
+        clipped = Doc::write (JsonObject [Doc::str ("path", BulkReceiptsLit::kUserLaunchAgents), Doc::str ("error", ""), Doc::bit ("missing", false), Doc::bit ("truncated", true), JsonMember "entries" (Doc::field (root, "entries"))])
+        waiting = Snap::listed (BulkReceipt::asked (), BulkReceiptsLit::kLaunchRoots, [clipped, Mac::missing BulkReceiptsLit::kLibraryLaunchagents, Mac::missing BulkReceiptsLit::kLibraryLaunchdaemons])
+        definition = Mac::plist ("/Users/test/Library/LaunchAgents/agent.plist", "{\"Label\":\"observed.agent\",\"Program\":\"/Users/test/.hidden/agent\"}", "")
+        done = Snap::read (waiting, BulkReceiptsLit::kLaunchPlists, "work/plists", [definition])
+        expect (Snap::summary (done, vigil::Startup), "partial:1")
+        expect (contains (Snap::reason (done, vigil::Startup)) "entry limit", true)
+        expect (Rules::key (Snap::record (done, vigil::Startup, 0)).rule, "hidden-startup"))

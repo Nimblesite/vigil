@@ -1,0 +1,43 @@
+// [SECURITY-PACKAGES-SOURCES-NVD] [SECURITY-CHECK-PROVENANCE]: source errors must be inspectable.
+namespace vigiltests
+
+import vigil::Facts
+import vigil::Findings
+
+module PackageNvdFailuresLit
+    export kSyntheticSourceCancellati = "Synthetic source cancellation"
+
+(** Source failures exercised through real package controls and provenance disclosures. *)
+module PackageNvdFailure
+    failed (session, stage) = ObservationComponent::post (session, Drive::failed ("scan:${Snap::generation session}:${stage}", "Synthetic source cancellation; retry this check"))
+
+    verify (session, problem) =
+        record = Snap::record (session, vigil::Packages, 0)
+        expect (Facts::get (record.facts, "package.nvd.result"), "failed")
+        expect (contains (Facts::get (record.facts, "package.nvd.problem")) problem, true)
+        expect (Facts::get (record.facts, "package.nvd.cves"), "")
+        expect (Snap::busy session, false)
+        expect (Snap::summary (session, vigil::Packages), "partial:1")
+        expect (Findings::resolves (vigil::PackageVulnerability, record), false)
+        text = PackageNvdProof::inspected session
+        expect (contains text "NVD check failure", true)
+        expect (contains text problem, true)
+        expect (contains text "Retry Check packages", true)
+        expect (contains text "Vulnerability scan passed", false)
+
+    (** Inspect every failed stage without converting its absent result into a clearance. *)
+    export failures () =
+        started = PackageNvdRun::started ()
+        verify (failed (started, "package-nvd-os"), PackageNvdFailuresLit::kSyntheticSourceCancellati)
+        paced = PackageNvdProof::command (started, "package-nvd-os", "13.0.0")
+        verify (failed (paced, "package-nvd-pace"), PackageNvdFailuresLit::kSyntheticSourceCancellati)
+        nonzero = ObservationComponent::post (paced, Drive::completed ("scan:1:package-nvd-pace", "{\"status\":1,\"stderr\":\"Synthetic pacing failure\"}"))
+        verify (nonzero, "Synthetic pacing failure")
+        asked = PackageNvdProof::queried started
+        verify (failed (asked, "package-nvd-page"), PackageNvdFailuresLit::kSyntheticSourceCancellati)
+        limited = ObservationComponent::post (asked, Drive::completed ("scan:1:package-nvd-page", "{\"status\":429}"))
+        verify (limited, "NVD HTTP 429")
+        verify (PackageNvdProof::reply (asked, "{"), "NVD returned invalid JSON")
+
+packageNvdFailureSuite () =
+    test ("package source cancellations command errors rate limits and invalid JSON expose retry evidence without a clearance", \() => PackageNvdFailure::failures ())

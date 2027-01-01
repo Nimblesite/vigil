@@ -1,0 +1,24 @@
+// [SECURITY-ATTENTION-ADVICE]: observed configuration must not claim execution
+// or imply that removing one sandbox removes every other macOS protection.
+namespace vigiltests
+
+import vigil::Advise
+import ui::Doc
+
+(** Registers precise, concise warning explanations and benign controls. *)
+warningSuite () =
+    test ("warning explanations distinguish configured startup from execution and preserve other protections", \() =>
+        startup = Advise::about (vigil::HiddenStartup, "")
+        sandbox = Advise::about (vigil::SandboxExposure, "")
+        expect (contains startup.risk "does not prove execution", true)
+        expect (contains startup.risk "legitimate", true)
+        expect (contains sandbox.risk "Other macOS protections", true)
+        expect (contains sandbox.risk "everything your account can", false)
+        expect (byteLength startup.remedy < 250, true)
+        expect (byteLength sandbox.remedy < 250, true)
+        expect (Advised::source (vigil::HiddenStartup, 99), "")
+        first = Seeded::started ()
+        picked = Seeded::pick (first, "startup|agent")
+        expect (contains (Doc::write (Drive::node (picked, "attention"))) "warnings.md", true)
+        opened = Seeded::openRecord picked
+        expect (Doc::text (Drive::route opened, "tab"), "investigation"))

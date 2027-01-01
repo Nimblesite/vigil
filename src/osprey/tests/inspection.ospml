@@ -1,0 +1,107 @@
+// Implements [SECURITY-COLLECTORS-IDENTITY]: an app's signature is validated
+// with codesign before its entitlements are read and trusted; a signature that
+// does not validate is recorded as unverified review context, never a malware
+// verdict. Driven through the real start/dispatch path; nothing here touches
+// a device.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+import vigil::Inspection
+import vigil::Rules
+
+module InspectionLit
+    export kInspectEntitlements = "inspect-entitlements"
+
+(** The first snapshot on the Apps page with Safari picked, and the steps of its inspection. *)
+module Verified
+    (** The finished first snapshot, navigated to Apps with Safari picked. *)
+    export picked () =
+        done = Mac::snapshot (Snap::launched (), "/Users/test/.hidden/agent")
+        onApps = Snap::step (done, Drive::chose ("sidebar", Snap::revision (done, "sidebar"), 0, "apps"))
+        // [SECURITY-APPS-VULNERABILITIES]: the list appears only once the approved app check has run.
+        checked = AppRun::checked onApps
+        Snap::step (checked, Drive::chose ("inventory", Snap::revision (checked, "inventory"), 0, TestLit::kApplicationsSafariApp))
+
+    (** The session after tapping `Verify signature & sandbox` in the inspector. *)
+    export verify session =
+        event = Snap::eventOf (session, "detail", "label", "Verify signature & sandbox")
+        expect (event >= 0, true)
+        Snap::tapped (session, "detail", event)
+
+    (** The session after `codesign --verify` exited `status` with `stderr`. *)
+    export checked (session, status, stderr) = Snap::ran (verify session, TestLit::kInspectVerify, status, "", stderr)
+
+    (** The session after a validated signature's entitlements read returned `output`. *)
+    export entitled (session, output) = Snap::ran (checked (session, 0, ""), InspectionLit::kInspectEntitlements, 0, output, "")
+
+    (** The inspected Safari record, after the macOS record the app check leads with. *)
+    export safari session = Snap::record (session, vigil::Apps, 1)
+
+(** Signature inspection's cases ([SECURITY-COLLECTORS-IDENTITY]). *)
+inspectionSuite () =
+    // [SECURITY-COLLECTORS-IDENTITY]: entitlements are read only after the signature validated, and the record keeps what both showed.
+    test ("verifying an app runs codesign, reads entitlements only after the signature validated, and records the result", \() =>
+        picked = Verified::picked ()
+        expect (Doc::text (Snap::slice (picked, "focus"), "area"), "apps")
+        expect (Doc::text (Snap::slice (picked, "focus"), "picked"), TestLit::kApplicationsSafariApp)
+        asked = Verified::verify picked
+        // [SECURITY-COLLECTORS-COMPLETIONS]: inspection owns a fresh generation.
+        expect (Snap::generation asked, satAdd (Snap::generation picked) 1)
+        expect (Snap::tickets asked, "scan:${Snap::generation asked}:inspect-verify")
+        expect (Doc::text (Snap::request asked, "executable"), "/usr/bin/codesign")
+        expect (join (Doc::texts (Snap::request asked, "arguments")) " ", "--verify --deep --strict /Applications/Safari.app")
+        expect (Doc::number (Snap::request asked, "timeout"), 60000)
+        expect (Doc::flag (Snap::request asked, "plist"), false)
+        expect (Snap::progress asked, "Verifying Safari…")
+        expect (Snap::busy asked, true)
+        entitled = Snap::ran (asked, TestLit::kInspectVerify, 0, "", "")
+        expect (Snap::generation entitled, Snap::generation asked)
+        expect (Snap::tickets entitled, "scan:${Snap::generation asked}:inspect-entitlements")
+        expect (join (Doc::texts (Snap::request entitled, "arguments")) " ", "-d --entitlements - --xml /Applications/Safari.app")
+        expect (Doc::flag (Snap::request entitled, "plist"), true)
+        done = Snap::ran (entitled, InspectionLit::kInspectEntitlements, 0, "{\"com.apple.security.app-sandbox\":true,\"com.apple.security.network.client\":true}", "")
+        expect (Snap::tickets done, "save:latest,save:findings")
+        expect (Snap::progress done, "Inspection completed")
+        expect (Snap::busy done, false)
+        safari = Verified::safari done
+        expect (Facts::get (safari.facts, "signing"), "valid")
+        expect (Facts::get (safari.facts, "sandbox"), "present")
+        expect (Facts::get (safari.facts, "entitlements"), "com.apple.security.app-sandbox\ncom.apple.security.network.client")
+        expect (safari.source, "codesign --verify --deep --strict; validated on-disk entitlement evidence")
+        expect (Rules::key safari.rule, "information")
+        expect (length (Snap::findings done), 1)
+        detail = Doc::write (Drive::node (done.snapEnvelope, "detail"))
+        expect (contains detail "\"label\":\"entitlements\"", true)
+        expect (contains detail "rule.explanation", false))
+
+    // [SECURITY-COLLECTORS-IDENTITY] [SECURITY-EVIDENCE]: a signature that does not validate is review context with its reason; unreadable or odd entitlements end the inspection visibly; no sandbox entitlement is exposure.
+    test ("an unverified signature is recorded as review context, and unreadable or odd entitlements end the inspection visibly", \() =>
+        handle ui::Slices
+            fetch _ => ""
+        idle = Inspection::begin (vigil::Initial::store (ui::Context(now = 20, offset = 0, platform = "macos", home = "/Users/test", arguments = [], hostDark = false)))
+        expect (length idle.requests, 0)
+        unverified = Verified::checked (Verified::picked (), 1, "code object is not signed at all")
+        expect (Snap::tickets unverified, "save:latest,save:findings")
+        expect (Snap::progress unverified, "Inspection completed")
+        safari = Verified::safari unverified
+        expect (Facts::get (safari.facts, "signing"), "unverified")
+        expect (Facts::get (safari.facts, "sandbox"), "unknown")
+        expect (safari.summary, "Version 18.0 · com.apple.Safari Checked against NIST NVD: no published CVE lists this version as vulnerable. This does not establish safety.\nSignature verification did not succeed: codesign exited 1: code object is not signed at all. This is not a malware verdict.")
+        expect (Rules::key safari.rule, "signature-review")
+        expect (length (Snap::findings unverified), 2)
+        failed = Snap::ran (Verified::checked (unverified, 0, ""), InspectionLit::kInspectEntitlements, 1, "", "no entitlements")
+        expect (Snap::alerts failed, "codesign exited 1: no entitlements")
+        expect (Snap::progress failed, "Collection finished")
+        expect (Snap::busy failed, false)
+        expect (Snap::tickets failed, "")
+        odd = Verified::entitled (failed, "[1]")
+        expect (Snap::alerts odd, "codesign exited 1: no entitlements;Unrecognized entitlement output; sandbox status is unknown")
+        bare = Verified::entitled (odd, "null")
+        exposed = Verified::safari bare
+        expect (Facts::get (exposed.facts, "sandbox"), "absent")
+        expect (Facts::get (exposed.facts, "entitlements"), "")
+        expect (Rules::key exposed.rule, "sandbox-exposure")
+        lost = Snap::ran (Snap::hold (Verified::verify bare, "section/apps", ""), TestLit::kInspectVerify, 0, "", "")
+        expect (Snap::busy lost, false)
+        expect (Snap::alerts lost == Snap::alerts bare, false))

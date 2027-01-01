@@ -1,0 +1,109 @@
+// Implements [UI-TESTING]: every suite drives Vigil through the real start
+// and dispatch path with fixture host slices, and reads the envelopes it
+// returns. Nothing here touches a device.
+namespace vigiltests
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import vigil::Envelope
+import vigil::Launch
+import vigil::Palette
+import vigil::Regions
+import vigil::Restore
+import vigil::Slices
+import vigil::Update
+
+(** Drives Vigil through the real start and dispatch path with fixture host slices, and reads its envelopes ([UI-TESTING]). *)
+module Drive
+    (** A host launch context for `platform` with a UTC offset and launch arguments as JSON text. *)
+    export launch (platform, offset, arguments) = "{\"now\":1700000000,\"offset\":${offset},\"platform\":\"${platform}\",\"home\":\"/Users/test\",\"arguments\":${arguments}}"
+
+    // Host-held slices answer from `held`; most fixtures hold nothing, as before anything is collected or saved.
+    (** The first envelope for `context`, with host-held slices answered by `held`. *)
+    export open (context, held) = openWith (context, held, Regions::render)
+
+    (** Start with the real dispatcher and a component composition under test. *)
+    export openWith (context, held, render) =
+        handle ui::Slices
+            fetch key => held key
+        Doc::parse (Envelope::start (context, Launch::init, render, Slices::save, Palette::theme ()))
+
+    (** The first envelope for `context`, with no host-held slices. *)
+    export from context = open (context, \_ => "")
+
+    (** The first envelope on `platform` with no arguments and nothing held. *)
+    export started platform = from (launch (platform, 0, "[]"))
+
+    (** The store an envelope's state carries. *)
+    export store envelope = Doc::field (Doc::parse (Doc::text (envelope, "state")), "store")
+
+    (** The envelope after delivering `event`, with host-held slices answered by `held`. *)
+    export deliver (envelope, event, held) = deliverWith (envelope, event, held, Regions::render)
+
+    (** Deliver through the real dispatcher and a component composition under test. *)
+    export deliverWith (envelope, event, held, render) =
+        handle ui::Slices
+            fetch key => held key
+        Doc::parse (Envelope::dispatch (Doc::text (envelope, "state"), event, Update::update, render, Slices::save, Restore::store))
+
+    (** The envelope after delivering `event`, with nothing held. *)
+    export post (envelope, event) = deliver (envelope, event, \_ => "")
+
+    (** The route slice an envelope's state carries. *)
+    export route envelope = Doc::field (store envelope, "route")
+
+    child (doc, index) = listGet (Doc::items (Doc::field (doc, "children"))) index ?: JsonNull
+
+    // The node at `path` of child indexes below a region's root.
+    (** The node at `path` of child indexes below region `key`'s root, in the regions the envelope patched. *)
+    export at (envelope, key, path) = range (0, length path) |> fold (node (envelope, key)) (\(doc, step) => child (doc, listGet path step ?: 0))
+
+    (** The keys of the regions an envelope patched, sorted. *)
+    export keys envelope = join (Lists::sortBy (mapList (Doc::items (Doc::field (envelope, "patches")), \item => Doc::text (item, "key")), \(a, b) => a < b)) ","
+
+    (** The tickets of the requests an envelope asked for, in order. *)
+    export tickets envelope = join (mapList (Doc::items (Doc::field (envelope, "requests")), \item => Doc::text (item, "ticket"))) ","
+
+    eventAt (region, revision, ordinal, value, now) = "{\"kind\":\"ui\",\"region\":\"${region}\",\"revision\":${revision},\"ordinal\":${ordinal},\"value\":${value},\"now\":${now}}"
+
+    event (region, revision, ordinal, value) = eventAt (region, revision, ordinal, value, 1700000005)
+
+    (** A real selection event at the supplied host time. *)
+    export choseAt (region, revision, ordinal, key, now) = eventAt (region, revision, ordinal, jsonQuote key ?: "null", now)
+
+    (** A choice of `key` on control `ordinal` of `region` as drawn at `revision`. *)
+    export chose (region, revision, ordinal, key) = choseAt (region, revision, ordinal, key, 1700000005)
+
+    (** A successful completion of `ticket` with `result` as JSON text, delivered at `now`. *)
+    export completedAt (ticket, result, now) = "{\"kind\":\"completed\",\"ticket\":\"${ticket}\",\"ok\":true,\"result\":${result},\"now\":${now}}"
+
+    (** A successful completion of `ticket` with `result` as JSON text. *)
+    export completed (ticket, result) = completedAt (ticket, result, 1700000006)
+
+    (** The patched root of region `key`, or `JsonNull` when the envelope did not patch it. *)
+    export node (envelope, key) = match Lists::find (Doc::items (Doc::field (envelope, "patches")), \item => Doc::text (item, "key") == key)
+        Success patch => Doc::field (patch, "node")
+        Error _ => JsonNull
+
+    (** A tap on control `ordinal` of `region` as drawn at `revision`. *)
+    export tap (region, revision, ordinal) = tapAt (region, revision, ordinal, 1700000005)
+
+    (** A real tap event at the supplied host time. *)
+    export tapAt (region, revision, ordinal, now) = eventAt (region, revision, ordinal, "null", now)
+
+    (** A splitter dragged to `points` wide, as the host reports it when the drag ends. *)
+    export sized (region, revision, ordinal, points) = event (region, revision, ordinal, "${points}")
+    (** A flag event for a toggle, as the host sends it. *)
+    export turned (region, revision, ordinal, on) = event (region, revision, ordinal, Pick::either (on, "true", "false"))
+
+    (** A failed completion of `ticket` with `error`. *)
+    export failed (ticket, error) = failedAt (ticket, error, 1700000006)
+
+    (** A genuine failed capability completion at the supplied host time. *)
+    export failedAt (ticket, error, now) = "{\"kind\":\"completed\",\"ticket\":\"${ticket}\",\"ok\":false,\"error\":${jsonQuote error ?: "null"},\"now\":${now}}"
+
+    (** The revision an envelope patched region `key` at, or 0 when it did not patch it. *)
+    export revision (envelope, key) = match Lists::find (Doc::items (Doc::field (envelope, "patches")), \item => Doc::text (item, "key") == key)
+        Success patch => Doc::number (patch, "revision")
+        Error _ => 0

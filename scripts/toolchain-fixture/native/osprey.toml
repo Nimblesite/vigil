@@ -1,0 +1,5 @@
+[project]
+name = "vigil-toolchain-native"
+source_roots = ["."]
+default_namespace = "app"
+entry = "exports.ospml"

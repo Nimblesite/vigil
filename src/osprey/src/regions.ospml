@@ -1,0 +1,144 @@
+// Implements [UI-REGIONS] and [UI-SIGNALS]: Vigil's render. One handler
+// block answers every slice signal from the store, and each region is a
+// `signalRefresh` that rebuilds only when a signal it read changed. Host-held
+// slices (evidence sections, the opened snapshot, the imported report) are
+// fetched before the static handlers because a static arm cannot perform
+// effects; a write pending in this update wins over the host's copy.
+namespace vigil
+
+import ui::Keyed
+import ui::Lists
+import ui::Pick
+import ui::Signals
+import ui::Ui
+
+(** Vigil's render: one handler block answers every slice signal, and each region rebuilds only when a signal it read changed ([UI-REGIONS]). *)
+module Regions
+    // iOS cannot observe other apps: it reviews an imported Mac report ([PLATFORM-IOS]).
+    phoneTabs () = [Ui::tab ("investigation", "Investigation", "magnifyingglass", Ui::slot "phone"), Ui::tab ("assistant", "Optional assistant", "bubble.left", Ui::slot "assistant")]
+
+    // The Mac navigates from one sidebar beside the page its route names; a page's region shares its key.
+    shell route = match route.platform == "ios"
+        true => ui::Tabs(tabs = phoneTabs (), selected = route.tab, bind = Acts::move Navigate)
+        false => Ui::split [Ui::slot "sidebar", Ui::slot route.tab]
+
+    // `--studio` opens the design library in place of the workspace ([DESIGN-SYSTEM]).
+    rootView () =
+        route = Watch::route ()
+        Ui::layer [Pick::either (route.studio, Ui::slot "library", shell route), Ui::slot "alert"]
+
+    keys () = mapList (Areas::all (), \area => Areas::key area)
+
+    held writes = Sections(sectionKeys = keys (), sectionTexts = mapList (keys (), \key => Flow::held (writes, Flow::section key)))
+
+    routeIds (before, store) =
+        signalChanges before.route store.route Slices::route (signalDependencies Watch::route)
+
+    focusIds (before, store) =
+        signalChanges before.focus store.focus Slices::focus (signalDependencies Watch::focus)
+
+    queryIds (before, store) =
+        signalChanges before.query store.query Slices::query (signalDependencies Watch::query)
+
+    activityIds (before, store) =
+        signalChanges before.activity store.activity Slices::activity (signalDependencies Watch::activity)
+
+    reviewIds (before, store) =
+        signalChanges before.review store.review Slices::review (signalDependencies Watch::review)
+
+    archiveIds (before, store) =
+        signalChanges before.archive store.archive Slices::archive (signalDependencies Watch::archive)
+
+    printIds (before, store) =
+        signalChanges before.prints store.prints Slices::prints (signalDependencies Watch::prints)
+
+    assistantIds (before, store) =
+        signalChanges before.assistant store.assistant Slices::assistant (signalDependencies Watch::assistant)
+
+    demoIds (before, store) =
+        signalChanges before.demo store.demo Slices::demo (signalDependencies Watch::demo)
+
+    phoneIds (before, store) =
+        signalChanges before.phone store.phone Slices::phone (signalDependencies Watch::phone)
+
+    clockIds (before, store) =
+        signalChanges before.clock store.clock Slices::clock (signalDependencies Watch::clock)
+
+    columnIds (before, store) =
+        signalChanges before.columns store.columns Slices::columns (signalDependencies Watch::columns)
+
+    sectionIds writes =
+        Lists::flatten (mapList (keys (), \key => Signals::written (writes, Flow::section key, signalDependencies Watch::sections)))
+
+    openedIds writes =
+        Signals::written (writes, "history/open", signalDependencies Watch::opened)
+
+    importedIds writes =
+        Signals::written (writes, "imported", signalDependencies Watch::imported)
+
+    (** The identities of every signal whose value this update changed. *)
+    export identities (before, store, writes) = Lists::flatten [
+        routeIds (before, store), focusIds (before, store), queryIds (before, store), activityIds (before, store), reviewIds (before, store),
+        archiveIds (before, store), printIds (before, store), assistantIds (before, store), demoIds (before, store), phoneIds (before, store), clockIds (before, store), columnIds (before, store),
+        sectionIds writes, openedIds writes, importedIds writes,
+    ]
+
+    shared (frames, changed) =
+        root = Keyed::region (frames, "root", changed, rootView)
+        alert = Keyed::region (frames, "alert", changed, Workspace::alert)
+        assistant = Keyed::region (frames, "assistant", changed, AssistantPage::page)
+        [root, alert, assistant]
+
+    mac (frames, changed) =
+        investigation = Keyed::region (frames, "investigation", changed, Workspace::page)
+        sidebar = Keyed::region (frames, "sidebar", changed, Sidebar::view)
+        inventory = Keyed::region (frames, "inventory", changed, Workspace::inventory)
+        detail = Keyed::region (frames, "detail", changed, Workspace::detail)
+        review = Keyed::region (frames, "review", changed, ReviewPage::page)
+        history = Keyed::region (frames, "history", changed, HistoryPage::page)
+        integrity = Keyed::region (frames, "integrity", changed, IntegrityPage::page)
+        library = Keyed::region (frames, "library", changed, Library::page)
+        attention = Keyed::region (frames, "attention", changed, AttentionPage::page)
+        [attention, investigation, sidebar, inventory, detail, review, history, integrity, library]
+
+    phone (frames, changed) =
+        page = Keyed::region (frames, "phone", changed, PhonePage::page)
+        [page]
+
+    (** Every region for the platform; the runtime sends only those whose revision moved. *)
+    export render (before, store, frames, writes) =
+        sections = held writes
+        opened = Opened(openedText = Flow::held (writes, "history/open"))
+        imported = Imported(importedText = Flow::held (writes, "imported"))
+        handle static Signal<Route>
+            read => store.route
+        handle static Signal<Focus>
+            read => store.focus
+        handle static Signal<Query>
+            read => store.query
+        handle static Signal<Activity>
+            read => store.activity
+        handle static Signal<Review>
+            read => store.review
+        handle static Signal<Archive>
+            read => store.archive
+        handle static Signal<Prints>
+            read => store.prints
+        handle static Signal<Assistant>
+            read => store.assistant
+        handle static Signal<Demo>
+            read => store.demo
+        handle static Signal<Phone>
+            read => store.phone
+        handle static Signal<Clock>
+            read => store.clock
+        handle static Signal<Columns>
+            read => store.columns
+        handle static Signal<Sections>
+            read => sections
+        handle static Signal<Opened>
+            read => opened
+        handle static Signal<Imported>
+            read => imported
+        changed = identities (before, store, writes)
+        listConcat (shared (frames, changed)) (Pick::either (store.route.platform == "ios", phone (frames, changed), mac (frames, changed)))

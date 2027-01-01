@@ -1,0 +1,71 @@
+// [SECURITY-PACKAGES-SOURCES-GITHUB]: source identity and withdrawals precede range leads.
+// Nominal caller boundaries avoid Osprey #329.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** Validates the reviewed advisory subset; a match is never downstream-build proof. *)
+module GithubPage
+    bounded (doc, key, limit) = Shapes::text (doc, key) && byteLength (Doc::text (doc, key)) > 0 && byteLength (Doc::text (doc, key)) <= limit
+
+    identifier value =
+        parts = split value "-" ?: []
+        length parts == 4 && (listGet parts 0 ?: "") == "GHSA" && Lists::all (Lists::slice (parts, 1, 4), \part => byteLength part == 4 && GithubHTTP::allowed (part, "abcdefghijklmnopqrstuvwxyz0123456789"))
+
+    optional (doc, key, limit) = Doc::has (doc, key) && (Shapes::kind (Doc::field (doc, key)) == "null" || bounded (doc, key, limit))
+
+    timestamp (doc, key) = match Time::iso (Doc::text (doc, key))
+        Success _ => true
+        Error _ => false
+
+    optionalTimestamp (doc, key) = Doc::has (doc, key) && (Shapes::kind (Doc::field (doc, key)) == "null" || timestamp (doc, key))
+
+    key member = match member
+        JsonMember name _ => name
+
+    unique doc = Shapes::kind doc == "object" && Lists::distinct (mapList (Doc::members doc, key))
+
+    package item = Doc::text (Doc::field (item, "package"), "ecosystem") == "npm" && Doc::text (Doc::field (item, "package"), "name") == "yarn"
+
+    vulnerability item = unique item && unique (Doc::field (item, "package")) && Shapes::texts (Doc::field (item, "package"), ["ecosystem", "name"]) && bounded (item, "vulnerable_version_range", 1024) && optional (item, "first_patched_version", 80)
+
+    identities doc =
+        identifiers = Doc::items (Doc::field (doc, "identifiers"))
+        cve = Doc::text (doc, "cve_id")
+        ghsa = filterList (identifiers, \item => Doc::text (item, "type") == "GHSA")
+        cves = filterList (identifiers, \item => Doc::text (item, "type") == "CVE")
+        Shapes::array (doc, "identifiers") && length identifiers <= 8 && Lists::all (identifiers, \item => unique item && Shapes::texts (item, ["type", "value"])) && length ghsa == 1 && Doc::text (listGet ghsa 0 ?: JsonNull, "value") == Doc::text (doc, "ghsa_id") && (cve == "" || VendorCurl::cve cve) && length cves == Pick::either (cve == "", 0, 1) && Lists::all (cves, \item => Doc::text (item, "value") == cve) && length identifiers == satAdd (length ghsa) (length cves)
+
+    kVulns = "vulnerabilities"
+    kWithdrawn = "withdrawn_at"
+
+    advisory doc =
+        id = Doc::text (doc, "ghsa_id")
+        entries = Doc::items (Doc::field (doc, kVulns))
+        unique doc && Doc::text (doc, "type") == "reviewed" && identifier id && Doc::text (doc, "url") == "https://api.github.com/advisories/${id}" && Doc::text (doc, "html_url") == "https://github.com/advisories/${id}" && identities doc && optional (doc, "cve_id", 32) && optional (doc, "source_code_location", 512) && Lists::all (["published_at", "updated_at", "github_reviewed_at"], \key => timestamp (doc, key)) && optionalTimestamp (doc, kWithdrawn) && Shapes::array (doc, kVulns) && length entries > 0 && length entries <= 64 && Lists::all (entries, vulnerability) && Lists::any (entries, package)
+
+    valid doc = Shapes::kind doc == "array" && length (Doc::items doc) <= 100 && Lists::all (Doc::items doc, advisory) && Lists::distinct (mapList (Doc::items doc, \item => Doc::text (item, "ghsa_id")))
+
+    (** The whole bounded page must validate; malformed input is never an empty success. *)
+    export read text = match byteLength text <= 2000000
+        false => Error(message = "GitHub advisory page exceeds 2 MB; source checking is incomplete")
+        true => match jsonDecode text
+            Error _ => Error(message = "GitHub returned invalid advisory JSON; review service status and retry")
+            Success doc => Pick::either (valid doc, Success(value = Doc::items doc), Error(message = "GitHub returned unsupported, conflicting or incomplete advisory evidence"))
+
+    past (doc, key, now) = match Doc::field (doc, key)
+        JsonNull => key == kWithdrawn
+        _ => match Time::iso (Doc::text (doc, key))
+            Error _ => false
+            Success stamp => stamp <= now
+
+    (** Source dates, especially withdrawal claims, require the completion clock. *)
+    export current (items, now) = Lists::all (items, \doc => Lists::all (["published_at", "updated_at", "github_reviewed_at", kWithdrawn], \key => past (doc, key, now)))
+
+    (** Repository and exact package provenance constrain upstream range interpretation. *)
+    export matches : (Evidence, Json) -> CpeTruth
+    matches (record, advisory) = match Doc::text (advisory, "source_code_location") == "https://github.com/yarnpkg/yarn"
+        false => CpeUnknown
+        true => CpeTruths::any (mapList (filterList (Doc::items (Doc::field (advisory, kVulns)), package), \item => GithubRanges::matches (Facts::get (record.facts, "version"), Doc::text (item, "vulnerable_version_range"))))

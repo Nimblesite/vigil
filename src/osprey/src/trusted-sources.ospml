@@ -1,0 +1,51 @@
+// Generated models from docs/models.td. [SECURITY-PACKAGES-SOURCES]
+namespace vigil
+
+type PackageSourceKind = VendorAdvisories | HomebrewMetadata | OsvAdvisories | GithubAdvisories | CveRecords | NvdRecords | KevCatalog | CertAdvisories
+
+type SourceCheckState = SourcePending | SourceChecked | SourceFailed | SourceStale | SourceUnmapped
+
+type SourceDefinition =
+    definitionProvider : PackageSourceKind
+    definitionEndpoint : string
+    definitionRecovery : string
+
+type SourceCheck =
+    checkProvider : PackageSourceKind
+    checkEndpoint : string
+    checkIdentity : string
+    checkRetrieved : int
+    checkPublished : int
+    checkState : SourceCheckState
+    checkProblem : string
+    checkRecovery : string
+
+import ui::Lists
+
+(** Source coverage is separate from vulnerability applicability. *)
+module SourceCoverage
+    required () = [VendorAdvisories, HomebrewMetadata, OsvAdvisories, GithubAdvisories, CveRecords, NvdRecords, KevCatalog, CertAdvisories]
+
+    definition item = startsWith item.definitionEndpoint "https://" && byteLength item.definitionEndpoint > 8 && trim item.definitionRecovery != ""
+
+    configured definitions = length definitions >= 8 && length definitions <= 64 && Lists::all (definitions, definition) && Lists::distinct (mapList (definitions, \item => item.definitionEndpoint)) && Lists::all (required (), \kind => Lists::any (definitions, \item => item.definitionProvider == kind))
+
+    checked outcome = match outcome
+        SourceChecked => true
+        SourcePending => false
+        SourceFailed => false
+        SourceStale => false
+        SourceUnmapped => false
+
+    fresh (item, now, age) = item.checkRetrieved > 0 && item.checkRetrieved <= now && item.checkPublished > 0 && item.checkPublished <= item.checkRetrieved && satSub now item.checkRetrieved <= age && satSub now item.checkPublished <= age
+
+    matches (wanted, item, identity, now, age) = item.checkProvider == wanted.definitionProvider && item.checkEndpoint == wanted.definitionEndpoint && item.checkIdentity == identity && checked item.checkState && item.checkProblem == "" && fresh (item, now, age)
+
+    observed (definitions, checks, identity, now, age) = length definitions == length checks && Lists::all (definitions, \wanted => length (filterList (checks, \item => matches (wanted, item, identity, now, age))) == 1)
+
+    (** Require a reviewed registry and fresh observations for the exact installed identity.
+        This evaluates supplied observations only; it does not query or authenticate feeds. *)
+    export complete : (List<SourceDefinition>, List<SourceCheck>, string, int, int) -> Result<bool, string>
+    complete (definitions, checks, identity, now, age) = match configured definitions && identity != "" && byteLength identity <= 512 && now > 0 && age > 0 && length checks <= 64
+        false => Error(message = "Invalid source registry or freshness policy; package checking remains incomplete")
+        true => Success(value = observed (definitions, checks, identity, now, age))

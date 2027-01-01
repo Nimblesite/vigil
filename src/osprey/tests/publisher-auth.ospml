@@ -1,0 +1,127 @@
+// [SECURITY-APPS-VULNERABILITIES-IDENTITY]: a signature is not a publisher pin.
+namespace vigiltests
+
+import ui::Doc
+import ui::Requests
+import vigil::Codec
+import vigil::Facts
+import vigil::Rules
+
+module PublisherAuthLit
+    export kIdentityUnverified = "identity-unverified"
+    export kScan1Check = "scan:1:check-publisher"
+
+(** Real approval/signing/source workflows with synthetic claimed product metadata. *)
+module PublisherFixture
+    (** Open a claimed app through the actual internal component and store. *)
+    export application (path, bundle, version) =
+        record = AppInventory::app (path, bundle, version)
+        section = vigil::Section(area = vigil::Apps, coverage = vigil::Available, reason = "Synthetic collection", records = [record], collected = 1700000000)
+        Snap::openWith (Drive::launch ("macos", 0, "[\"--page\",\"apps\"]"), [Requests::write ("section/apps", Codec::sectionText section)], ObservationComponent::render)
+
+    opened path = application (path, "org.mozilla.firefox", "1.2.3")
+
+    command (session, stage, output) = ObservationComponent::post (Snap::hold (session, "work/run", output), Drive::completed ("scan:${Snap::generation session}:${stage}", "{\"status\":0,\"stderr\":\"\"}"))
+
+    approve session =
+        // Publisher controls retain the same authentication gate as the delivered screen.
+        expect (contains (Doc::write (Snap::rendered (session, "sidebar"))) "Apps", true)
+        allowed = ObservationComponent::post (session, Drive::turned (TestLit::kObservationComponent, Snap::revision (session, TestLit::kObservationComponent), ObservationComponent::control (session, 1), true))
+        expect (Doc::flag (Snap::slice (allowed, "query"), "consent"), true)
+        asked = ObservationComponent::post (allowed, Drive::tap (TestLit::kObservationComponent, Snap::revision (allowed, TestLit::kObservationComponent), ObservationComponent::control (allowed, 2)))
+        expect (Snap::tickets asked, "scan:1:check-os")
+        expect (Doc::flag (Snap::slice (asked, "query"), "consent"), false)
+        asked
+
+    (** Complete the genuinely requested NVD page; never invent a source callback. *)
+    export page (session, text) =
+        expect (Snap::tickets session, "scan:1:check-pace")
+        asked = command (session, "check-pace", "")
+        expect (Snap::tickets asked, "scan:1:check-nvd")
+        ObservationComponent::post (Snap::hold (asked, "work/nvd", text), Drive::completed ("scan:1:check-nvd", TestLit::kStatus200))
+
+    (** Drive approval, OS, signature and entitlement completions without inventing a publisher result. *)
+    export afterInventory session =
+        system = command (approve session, "check-os", "13.0.0")
+        verifying = page (system, NvdRun::page [])
+        expect (Snap::tickets verifying, "scan:1:check-verify")
+        entitled = command (verifying, TestLit::kCheckVerify, "")
+        expect (Snap::tickets entitled, "scan:1:check-entitlements")
+        command (entitled, "check-entitlements", "{\"com.apple.security.app-sandbox\":true}")
+
+    (** Reach the point where generic signature validity has not proved the publisher. *)
+    export afterSignature : string -> Session
+    afterSignature path = afterInventory (opened path)
+
+    (** The request must bind trusted authority, signing ID, bundle ID and signed version. *)
+    export binding path =
+        session = afterSignature path
+        expect (Snap::tickets session, PublisherAuthLit::kScan1Check)
+        expect (Doc::text (Snap::request session, "executable"), "/usr/bin/codesign")
+        args = Doc::texts (Snap::request session, "arguments")
+        expect (listGet args 3 ?: "", "--test-requirement")
+        requirement = listGet args 4 ?: ""
+        expect (startsWith requirement "=", true)
+        forEachList ["anchor apple generic", "certificate leaf[subject.OU] = \"43AQ936H96\"", "identifier \"org.mozilla.firefox\"", "info[CFBundleIdentifier] = \"org.mozilla.firefox\"", "info[CFBundleShortVersionString] = \"1.2.3\""] (\piece => expect (contains requirement piece, true))
+        expect (listGet args (satSub (length args) 1) ?: "", path)
+        expect (Walk::fact (session, path, "app.check"), "")
+
+    (** Deliver only an actually outstanding publisher check, retaining the mandatory gate assertion. *)
+    export identity (session, status) =
+        expect (Snap::tickets session, PublisherAuthLit::kScan1Check)
+        match contains (Snap::tickets session) ":check-publisher"
+            false => session
+            true => ObservationComponent::post (Snap::hold (session, "work/run", ""), Drive::completed (PublisherAuthLit::kScan1Check, "{\"status\":${status},\"stderr\":\"Synthetic requirement result\"}"))
+
+publisherAuthenticationSuite () =
+    publisherFailureCoverageSuite ()
+    test ("NVD identity requires publisher and signed-version authentication regardless of installation directory", \() =>
+        forEachList [TestLit::kFixtureFirefoxApp, "/System/Applications/Firefox.app"] PublisherFixture::binding)
+    test ("an unverified publisher cannot authorize NVD or become a false signature failure", \() =>
+        done = PublisherFixture::identity (PublisherFixture::afterSignature TestLit::kFixtureFirefoxApp, 3)
+        expect (Snap::busy done, false)
+        expect (Snap::summary (done, vigil::Apps), "partial:2")
+        expect (Walk::fact (done, TestLit::kFixtureFirefoxApp, "app.check"), PublisherAuthLit::kIdentityUnverified)
+        expect (Walk::fact (done, TestLit::kFixtureFirefoxApp, "signing"), "valid")
+        expect (Rules::key (Walk::record (done, TestLit::kFixtureFirefoxApp)).rule == "signature-review", false)
+        expect (contains (Snap::tickets done) "check-pace", false)
+        expect (Walk::fact (done, TestLit::kFixtureFirefoxApp, "app.cves"), ""))
+    test ("authenticated publisher and signed version allow the actual matching CVE to remain a warning", \() =>
+        authenticated = PublisherFixture::identity (PublisherFixture::afterSignature TestLit::kFixtureFirefoxApp, 0)
+        expect (Walk::fact (authenticated, TestLit::kFixtureFirefoxApp, "app.publisher.result"), "verified")
+        done = PublisherFixture::page (authenticated, NvdRun::page [NvdRun::cve (TestLit::kCve20260001, "")])
+        expect (Snap::busy done, false)
+        expect (Walk::fact (done, TestLit::kFixtureFirefoxApp, "app.check"), "affected")
+        expect (Rules::key (Walk::record (done, TestLit::kFixtureFirefoxApp)).rule, "app-vulnerability")
+        expect (contains (Walk::fact (done, TestLit::kFixtureFirefoxApp, "app.cves")) TestLit::kCve20260001, true))
+
+(** Failure receipts must remain inspectable without becoming a clean security result. *)
+module PublisherFailureProof
+    (** Open the actual row and check its result, evidence and user-facing explanation. *)
+    export incomplete (done, expected, reason) =
+        record = NvdRun::observed done
+        expect (Snap::busy done, false)
+        expect (Snap::summary (done, vigil::Apps), "partial:2")
+        expect (Facts::get (record.facts, "app.check"), expected)
+        expect (Facts::get (record.facts, "app.cves"), "")
+        expect (Rules::key record.rule == "app-vulnerability", false)
+        expect (contains (Snap::tickets done) "check-nvd", false)
+        shown = Doc::write (Snap::rendered (NvdRun::inspect done, "observation-detail"))
+        expect (contains shown reason, true)
+        expect (contains shown "NIST NVD CVE API 2.0", true)
+        expect (contains shown "No published CVE lists this version", false)
+
+// [SECURITY-APPS-VULNERABILITIES-IDENTITY] [SECURITY-CHECK-PROVENANCE]
+publisherFailureCoverageSuite () =
+    test ("unbound publishers transport failures and malformed source replies stay incomplete with inspection evidence", \() =>
+        unbound = PublisherFixture::afterInventory (PublisherFixture::application ("/fixture/Signal.app", "org.whispersystems.signal-desktop", "1.2.3"))
+        PublisherFailureProof::incomplete (unbound, PublisherAuthLit::kIdentityUnverified, "No reviewed publisher binding for this product")
+        expect (Walk::fact (unbound, "/fixture/Signal.app", "signing"), "valid")
+        pending = PublisherFixture::afterSignature TestLit::kFixtureFirefoxApp
+        timedout = ObservationComponent::post (pending, Drive::failed (PublisherAuthLit::kScan1Check, "Publisher command timed out"))
+        PublisherFailureProof::incomplete (timedout, PublisherAuthLit::kIdentityUnverified, "Publisher command timed out")
+        expect (Walk::fact (timedout, TestLit::kFixtureFirefoxApp, "app.publisher.exit"), "Not recorded")
+        expect (Walk::fact (timedout, TestLit::kFixtureFirefoxApp, "app.publisher.result"), "unverified")
+        malformed = PublisherFixture::page (PublisherFixture::identity (pending, 0), "{")
+        PublisherFailureProof::incomplete (malformed, "failed", "NVD returned invalid JSON")
+        expect (Walk::fact (malformed, TestLit::kFixtureFirefoxApp, "app.query"), vigil::Nvd::address ("cpe:2.3:a:mozilla:firefox:1.2.3", 0)))

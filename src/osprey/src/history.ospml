@@ -1,0 +1,62 @@
+// Implements [SECURITY-EVIDENCE], [SECURITY-PRIVACY] and
+// [SECURITY-INVESTIGATION-BUILD]: private local snapshots with explicit
+// staleness and bounded retention (30 snapshots or 30 days).
+namespace vigil
+
+import ui::Lists
+import ui::Pick
+
+type Snapshot =
+    snapshotName : string
+    created : int
+
+(** Private local snapshots with bounded retention: 30 snapshots or 30 days ([SECURITY-PRIVACY]). *)
+module History
+    (** The private store folder that holds snapshots. *)
+    export folder = "history"
+
+    (** The most snapshots kept, and their age limit in days ([SECURITY-PRIVACY]). *)
+    export keep = 30
+
+    (** The store name of the snapshot made at `created` by scan `generation`. *)
+    export name (created, generation) = "${folder}/${created}-${generation}.json"
+
+    snapshot file =
+        stamp = parseInt (listGet (split (Paths::stem file) "-" ?: []) 0 ?: "") ?: 0
+        Snapshot(snapshotName = "${folder}/${Paths::name file}", created = stamp)
+
+    (** Archived snapshots from a store listing, newest first; foreign names are ignored. *)
+    export entries names = Lists::sortBy (filterList (mapList (filterList (names, \file => Paths::extension file == "json"), \file => snapshot file), \item => item.created > 0), \(a, b) => a.created > b.created)
+
+    expired : (Snapshot, int, int) -> bool
+    expired (item, index, now) = index >= keep || satSub now item.created > Time::days 30
+
+    (** Snapshots beyond the newest 30 or older than 30 days. *)
+    export pruned (items, now) = range (0, length items) |> fold [] (\(out, index) => prune (out, items, index, now))
+
+    prune (out, items, index, now) = match listGet items index
+        Success item => Pick::either (expired (item, index, now), listAppend out item, out)
+        Error _ => out
+
+    (** A saved snapshot is stale until collection runs again. *)
+    export stale item = item(coverage = Stale, reason = "Saved snapshot; refresh before use. ${item.reason}")
+
+    // [SECURITY-COLLECTORS-OBSERVATION-TIME]: provenance age changes without package contents changing.
+    content facts = Facts::text (filterList (facts, \fact => fact.factKey != "version.observedAt"))
+
+    differs : (Evidence, Evidence) -> bool
+    differs (prior, item) = prior.path != item.path || prior.heading != item.heading || prior.summary != item.summary || content prior.facts != content item.facts
+
+    change (kind, item) = Change(changeKind = kind, changed = item)
+
+    current : (List<Evidence>, Evidence) -> List<Change>
+    current (previous, item) = match Lists::find (previous, \prior => prior.evidenceId == item.evidenceId)
+        Error _ => [change ("added", item)]
+        Success prior => Pick::either (differs (prior, item), [change ("changed", item)], [])
+
+    (** Added, changed and removed observations between two snapshots of an area. *)
+    export changes (previous, latest) =
+        updates = Lists::flatten (mapList (latest, \item => current (previous, item)))
+        gone = mapList (filterList (previous, \prior => Lists::any (latest, \item => item.evidenceId == prior.evidenceId) == false), \prior => change ("removed", prior))
+        joined = listConcat updates gone
+        joined

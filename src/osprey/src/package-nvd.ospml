@@ -1,0 +1,121 @@
+// [SECURITY-PACKAGES-SOURCES-NVD]: actual, bounded requests precede every package NVD receipt.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import ui::Requests
+
+(** Independent NVD discovery after approval; other source gaps remain partial. *)
+module PackageNvd
+    (** The owned supplement stages; unknown completion tickets are rejected by Collect. *)
+    export owns stage = startsWith stage "package-nvd-"
+
+    records writes = match Flow::collected (writes, Packages)
+        Success section => section.records
+        Error _ => []
+
+    current store = Lists::find (records [], \record => record.evidenceId == store.scan.inspecting)
+
+    save (record, writes) = match Flow::collected (writes, Packages)
+        Error _ => writes
+        Success section =>
+            updated = section(records = mapList (section.records, \item => Pick::either (item.evidenceId == record.evidenceId, record, item)))
+            listAppend writes (Requests::write (Flow::section "packages", Codec::sectionText updated))
+
+    write section = Requests::write (Flow::section "packages", Codec::sectionText section)
+
+    prepare (record, now) =
+        fresh = PackageNvdData::fresh record
+        Pick::either (PackageNvdData::candidate fresh && ObservationAge::current (fresh, now) == false, PackageNvdData::expired (fresh, now), fresh)
+
+    (** Start only inside the already approved package pipeline; aggregate no-match cannot skip discovery. *)
+    export begin : (ui::Context, Store, Section) -> ui::Step<Store>
+    begin (context, store, section) =
+        prepared = section(records = mapList (section.records, \record => prepare (record, context.now)))
+        candidates = filterList (prepared.records, \record => PackageNvdData::candidate record && ObservationAge::current (record, context.now))
+        match length candidates == 0
+            true => PackageGithub::begin (context, store, prepared)
+            false =>
+                scan = store.scan
+                queued = store(scan = scan(carry = mapList (candidates, \record => record.evidenceId), inspecting = ""))
+                request = ui::Run(executable = "/usr/bin/sw_vers", arguments = ["-productVersion"], timeout = 10000, outputLimit = 1000, plist = false, runSlice = "work/run")
+                Flow::ask (Flow::progress (queued, true, "Reading macOS for independent package NVD applicability…"), "package-nvd-os", request, [write prepared])
+
+    finish (context, store, writes) = match Flow::collected (writes, Packages)
+        Error problem => Supplements::failed (store, problem)
+        Success section =>
+            scan = store.scan
+            PackageGithub::begin (context, store(scan = scan(carry = [], inspecting = "")), section(coverage = Partial))
+
+    pace (store, record, writes) = Flow::ask (Flow::progress (store, true, "${record.heading}: waiting between NVD requests…"), "package-nvd-pace", ui::Run(executable = "/bin/sleep", arguments = [Nvd::pause], timeout = 15000, outputLimit = 1000, plist = false, runSlice = "work/run"), save (record, writes))
+
+    advance (context, store, writes) = match listGet store.scan.carry 0
+        Error _ => finish (context, store, writes)
+        Success id =>
+            scan = store.scan
+            moved = store(scan = scan(carry = Lists::slice (scan.carry, 1, length scan.carry), inspecting = id))
+            match Lists::find (records writes, \record => record.evidenceId == id)
+                Error _ => advance (context, moved, writes)
+                Success record => pace (moved, record, writes)
+
+    observed (record, version) = match PackageNvdData::candidate record
+        false => record
+        true => PackageNvdData::with (record, [PackageNvdData::field ("cpe", PackageNvdData::target record ?: ""), PackageNvdData::field ("identity", record.evidenceId), PackageNvdData::field ("version", Facts::get (record.facts, "version")), PackageNvdData::field ("observed", Facts::get (record.facts, "version.observedAt")), PackageNvdData::field ("os.version", version), PackageNvdData::field ("os", "cpe:2.3:o:apple:macos:${version}:*:*:*:*:*:*:*"), PackageNvdData::field ("os.source", "/usr/bin/sw_vers -productVersion"), PackageNvdData::field ("database", Verdicts::database), PackageNvdData::field ("next", "0")])
+
+    environment (context, store, output) = match output
+        Error problem => environmentFailed (context, store, problem)
+        Success text => match Nvd::comparable (trim text)
+            false => environmentFailed (context, store, "Unrecognized macOS version; package NVD applicability remains unknown")
+            true => match Flow::collected ([], Packages)
+                Error problem => Supplements::failed (store, problem)
+                Success section => advance (context, store, [write (section(records = mapList (section.records, \record => observed (record, trim text))))])
+
+    environmentFailed (context, store, problem) = match Flow::collected ([], Packages)
+        Error missing => Supplements::failed (store, missing)
+        Success section =>
+            failed = section(records = mapList (section.records, \record => Pick::either (PackageNvdData::candidate record, PackageNvdData::failed (record, problem, context.now), record)))
+            finish (context, store, [write failed])
+
+    requested (context, store, record) = match PackageNvdData::current (record, context.now)
+        false => settled (context, store, PackageNvdData::expired (record, context.now))
+        true =>
+            cpe = PackageNvdData::value (record, "cpe")
+            observed = PackageNvdData::with (record, [PackageNvdData::field ("query", Nvd::address (cpe, 0)), PackageNvdData::field ("requestedAt", toString context.now)])
+            Flow::ask (store, "package-nvd-page", Nvd::request (cpe, parseInt (PackageNvdData::value (record, "next")) ?: 0), save (observed, []))
+
+    settled (context, store, record) = advance (context, store, save (record, []))
+
+    received (context, store, record, doc) =
+        updated = PackageNvdData::paged (record, doc, context.now)
+        match PackageNvdData::value (updated, "more") == "true"
+            true => pace (store, updated, [])
+            false => settled (context, store, updated)
+
+    answered (context, store, record, output) = match PackageNvdData::requested (record, context.now)
+        false => settled (context, store, PackageNvdData::expired (record, context.now))
+        true => validResponse (context, store, record, output)
+
+    validResponse (context, store, record, output) = match Shapes::number (output, "status") && Doc::number (output, "status") == 200
+        false => settled (context, store, PackageNvdData::failed (record, "NVD HTTP ${Doc::number (output, "status")}; review connectivity/service status before retrying", context.now))
+        true => match Nvd::read (perform ui::Slices.fetch "work/nvd")
+            Error problem => settled (context, store, PackageNvdData::failed (record, problem, context.now))
+            Success doc => received (context, store, record, doc)
+
+    (** A failed source never supplies an empty successful result or resolves prior findings. *)
+    export failed (context, store, stage, problem) = match stage == "package-nvd-os"
+        true => environmentFailed (context, store, problem)
+        false => match current store
+            Error missing => Supplements::failed (store, missing)
+            Success record => settled (context, store, PackageNvdData::failed (record, problem, context.now))
+
+    (** Only the exact stage completion admitted by Collect can continue discovery. *)
+    export completed (context, store, stage, output) = match stage
+        "package-nvd-os" => environment (context, store, Collect::ran ("/usr/bin/sw_vers", output))
+        _ => match current store
+            Error problem => Supplements::failed (store, problem)
+            Success record => match stage == "package-nvd-pace"
+                true => match Collect::ran ("/bin/sleep", output)
+                    Error problem => failed (context, store, stage, problem)
+                    Success _ => requested (context, store, record)
+                false => answered (context, store, record, output)

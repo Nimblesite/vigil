@@ -1,0 +1,69 @@
+// [SECURITY-APPS-VULNERABILITIES-DELIVERY]: production navigation, never test-only composition.
+namespace vigiltests
+
+import ui::Doc
+
+(** The shipped screen must reach the installed-version warning and its source receipt. *)
+appDeliverySuite () =
+    appCoveragePresentationSuite ()
+    appRetryGuidanceSuite ()
+    test ("production Apps navigation runs authenticated CVE checks and exposes warning evidence", \() =>
+        collected = Mac::archived (Mac::snapshot (Snap::launched (), "/Users/test/.hidden/agent"))
+        ready = Snap::hold (collected, "section/apps", AppInventory::section ())
+        expect (contains (Doc::write (Snap::rendered (ready, "sidebar"))) "Apps", true)
+        opened = Snap::chose (ready, "sidebar", 0, "apps")
+        expect (AppRun::shows (opened, TestLit::kInvestigation, "Checks required"), true)
+        expect (AppRun::shows (opened, "inventory", "Safari"), false)
+        expect (AppRun::shows (opened, TestLit::kInvestigation, "services.nvd.nist.gov"), true)
+        expect (AppRun::shows (opened, TestLit::kInvestigation, "reviewed product identities"), true)
+        expect (AppRun::shows (opened, TestLit::kInvestigation, "with macOS covering its built-in apps"), false)
+        // Continue only through a real rendered control, not an invented event identifier.
+        match AppRun::shows (opened, TestLit::kInvestigation, "Check apps for known vulnerabilities")
+            false => expect ("Missing production app check", "Working production app check")
+            true =>
+                started = AppRun::run (AppRun::approved opened)
+                expect (Snap::tickets started, "scan:${Snap::generation started}:check-os")
+                done = Walk::late (Walk::early (Walk::macos started))
+                expect (AppRun::shows (done, "inventory", "1 CVEs listed for 18.0"), true)
+                expect (AppRun::shows (done, "inventory", "No NVD CVE for 152.0.6"), true)
+                selected = CheckProof::open (Snap::chose (done, "inventory", 0, TestLit::kApplicationsSafariApp), "detail", Snap::step)
+                forEachList ["CVE-2026-20001", "Vulnerability database", "NVD request", "Publisher authentication", "Update the app from the App Store"] (\text => expect (AppRun::shows (selected, "detail", text), true)))
+
+// [SECURITY-COVERAGE-NEXT]: a failed security check is not necessarily a collection permission error.
+appRetryGuidanceSuite () =
+    test ("partial app checks name the actual inspection approval and retry controls", \() =>
+        done = Walk::late (Walk::early (Snap::broke (Walk::started (), "check-os", "System version command timed out")))
+        expect (AppRun::shows (done, TestLit::kInvestigation, "Select an app and open Checks performed"), true)
+        expect (AppRun::shows (done, TestLit::kInvestigation, "approve NIST NVD requests below and select Check apps for known vulnerabilities"), true)
+        expect (AppRun::shows (done, TestLit::kInvestigation, "address the named unreadable entries"), false)
+        picked = CheckProof::open (Snap::chose (done, "inventory", 0, "macos"), "detail", Snap::step)
+        expect (AppRun::shows (picked, "detail", "System version command timed out"), true)
+        expect (AppRun::shows (picked, "detail", "Check failed; earlier warnings remain unresolved"), true)
+        expect (Doc::flag (Snap::slice (picked, "query"), "consent"), false)
+        again = AppRun::run (AppRun::approved picked)
+        expect (Snap::tickets again, "scan:${Snap::generation again}:check-os")
+        expect (AppRun::shows (again, TestLit::kInvestigation, "Checks required"), true)
+        expect (AppRun::shows (again, "inventory", "Safari"), false))
+
+// [SECURITY-COVERAGE-HONESTY]: registry absence is a coverage limitation, never a threat finding.
+(** Shared checks for built-in and third-party coverage-only outcomes. *)
+module CoveragePresentation
+    (** Preserve local verification without treating an absent mapping as a vulnerability. *)
+    export unlisted (done, path) =
+        record = Walk::record (done, path)
+        expect (Walk::fact (done, path, "app.check"), "unlisted")
+        expect (Walk::fact (done, path, "signing"), "valid")
+        expect (vigil::Rules::key record.rule == "app-vulnerability", false)
+        expect (contains record.summary "coverage limitation, not a security finding", true)
+
+appCoveragePresentationSuite () =
+    test ("unlisted built-in and third-party apps retain checks without warning-styled coverage gaps", \() =>
+        done = Walk::finished ()
+        expect (AppRun::shows (done, "inventory", "\"label\":\"No reviewed NVD identity\",\"symbol\":\"info.circle\",\"tone\":\"secondary\""), true)
+        expect (AppRun::shows (done, "inventory", "\"label\":\"No reviewed NVD identity\",\"symbol\":\"questionmark.circle\",\"tone\":\"caution\""), false)
+        forEachList ["/System/Applications/Calculator.app", "/Applications/Tool.app"] (\path => CoveragePresentation::unlisted (done, path))
+        picked = CheckProof::open (Snap::chose (done, "inventory", 0, "/System/Applications/Calculator.app"), "detail", Snap::step)
+        expect (AppRun::shows (picked, "detail", "Not queried: no reviewed NVD product identity"), true)
+        expect (AppRun::shows (done, "inventory", "1 CVEs listed for 18.0"), true)
+        expect (AppRun::shows (done, "inventory", "Signature did not validate"), true)
+        expect (Walk::fact (done, "/Applications/Broken.app", "signing"), "unverified"))

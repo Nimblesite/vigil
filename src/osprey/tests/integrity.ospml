@@ -1,0 +1,128 @@
+// Implements [SECURITY-COLLECTORS-FILES] and [SECURITY-INVESTIGATION-BUILD]:
+// file integrity fingerprints a file the person chooses, within 32 MB, shows
+// its SHA-256, records a baseline only through its own action, compares later
+// fingerprints of the same path against it, reports a cancelled choice or a
+// failed fingerprint, and restores saved baselines at launch. Driven through
+// the real start/dispatch path with fixture host slices; nothing here touches
+// a device.
+namespace vigiltests
+
+import ui::Doc
+import ui::Pick
+import vigil::Codec
+import vigil::Integrity
+
+module IntegrityLit
+    export kUsersTestNotes = "/Users/test/notes.txt"
+    export kPrintChoose = "print-choose"
+
+(** The envelopes around choosing, fingerprinting and recording a file. *)
+module Printed
+    (** A file's SHA-256 as the host reports it. *)
+    export first = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+    (** The same file's SHA-256 after its content changed. *)
+    export second = "60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752"
+
+    (** The fingerprint result for the chosen file with `sha256`. *)
+    export result sha256 = "{\"path\":\"/Users/test/notes.txt\",\"sha256\":\"${sha256}\",\"bytes\":12,\"device\":1,\"inode\":42}"
+
+    (** The inspect section: the message, the controls and any observed fingerprint. *)
+    export inspect envelope = Drive::at (envelope, "integrity", [1])
+
+    (** The message the inspect section shows. *)
+    export message envelope = Shown::text (inspect envelope, 0)
+
+    (** The inspect section's controls. *)
+    export controls envelope = Shown::part (inspect envelope, 1)
+
+    (** The envelope after tapping control `index` of the controls, as `drawn` last drew them. *)
+    export tap (envelope, drawn, index) = Drive::post (envelope, Drive::tap ("integrity", Drive::revision (drawn, "integrity"), Doc::number (Shown::part (controls drawn, index), "event")))
+
+    (** The envelope after the host reported the chosen file. *)
+    export chosen envelope = Drive::post (envelope, Drive::completed (IntegrityLit::kPrintChoose, "{\"path\":\"/Users/test/notes.txt\",\"cancelled\":false}"))
+
+    (** The envelope after choosing the file and the host fingerprinting it as `sha256`, starting from `envelope` as last drawn. *)
+    export hashed (envelope, sha256) = Drive::post (chosen (tap (envelope, envelope, 0)), Drive::completed ("print", result sha256))
+
+    (** The stored fingerprint slice. *)
+    export prints envelope = Doc::field (Drive::store envelope, "prints")
+
+    (** The recorded baselines section's children. *)
+    export baselines envelope = Drive::at (envelope, "integrity", [2])
+
+(** File integrity's cases: choosing and fingerprinting, recording a baseline, comparing, cancelled and failed fingerprints, and restored baselines ([SECURITY-COLLECTORS-FILES]). *)
+integritySuite () =
+    // [SECURITY-COLLECTORS-FILES]: choosing a file asks the host, and the chosen file is fingerprinted within 32 MB.
+    test ("choosing a file asks the host and fingerprints it within 32 MB, showing its SHA-256", \() =>
+        first = Drive::started "macos"
+        expect (Doc::text (Drive::node (first, "integrity"), "title"), "File integrity")
+        expect (Doc::text (Shown::part (Printed::controls first, 0), "label"), "Choose file to inspect")
+        expect (Shown::text (Printed::baselines first, 0), "No baseline recorded yet.")
+        asked = Printed::tap (first, first, 0)
+        expect (Drive::tickets asked, IntegrityLit::kPrintChoose)
+        expect (Doc::text (Assisted::request asked, "kind"), "choose-file")
+        expect (Doc::flag (Printed::prints asked, "busy"), true)
+        expect (Shown::kinds (Printed::controls asked), "button,progress")
+        expect (Doc::flag (Shown::part (Printed::controls asked, 1), "enabled"), false)
+        chosen = Printed::chosen asked
+        expect (Drive::tickets chosen, "print")
+        expect (Doc::text (Assisted::request chosen, "kind"), "fingerprint")
+        expect (Doc::text (Assisted::request chosen, "path"), IntegrityLit::kUsersTestNotes)
+        expect (Doc::number (Assisted::request chosen, "limit"), Integrity::limit)
+        expect (Integrity::limit, 32000000)
+        hashed = Drive::post (chosen, Drive::completed ("print", Printed::result Printed::first))
+        expect (Doc::flag (Printed::prints hashed, "busy"), false)
+        expect (Printed::message hashed, "No prior baseline. This observation does not establish a trusted clean state.")
+        expect (Shown::text (Printed::inspect hashed, 2), "SHA-256: ${Printed::first}\n/Users/test/notes.txt")
+        expect (Doc::text (Shown::part (Printed::controls hashed, 1), "label"), "Record this observation as baseline")
+        expect (length (Doc::items (Doc::field (Printed::prints hashed, "baselines"))), 0)
+        expect (Drive::tickets hashed, ""))
+
+    // [SECURITY-COLLECTORS-FILES]: a baseline is recorded and saved only through its own action, then later fingerprints compare against it.
+    test ("a baseline is saved only through its own action and later fingerprints report unchanged or changed", \() =>
+        first = Drive::started "macos"
+        hashed = Printed::hashed (first, Printed::first)
+        recorded = Printed::tap (hashed, hashed, 1)
+        expect (Drive::tickets recorded, "save:baselines")
+        expect (Doc::text (Assisted::request recorded, "kind"), "store-write")
+        expect (Doc::text (Assisted::request recorded, "name"), "baselines.json")
+        expect (contains (Reviewed::written (recorded, "out/baselines")) Printed::first, true)
+        expect (Printed::message recorded, "Baseline recorded locally. This is a comparison point, not a certificate of safety.")
+        expect (length (Doc::items (Doc::field (Printed::prints recorded, "baselines"))), 1)
+        expect (Shown::text (Shown::part (Printed::baselines recorded, 0), 0), IntegrityLit::kUsersTestNotes)
+        expect (contains (Shown::text (Shown::part (Printed::baselines recorded, 0), 1)) Printed::first, true)
+        same = Printed::hashed (recorded, Printed::first)
+        expect (Printed::message same, "Content matches the recorded baseline observation.")
+        expect (Drive::tickets same, "")
+        changed = Printed::hashed (same, Printed::second)
+        expect (Printed::message changed, "Content changed since the baseline. Review the change; updates may be legitimate.")
+        expect (length (Doc::items (Doc::field (Printed::prints changed, "baselines"))), 1)
+        expect (contains (Shown::text (Printed::baselines changed, 0)) Printed::second, false))
+
+    // [SECURITY-COLLECTORS-FILES] [UI-EVENTS]: a cancelled choice or a failed fingerprint ends the work visibly, with nothing recorded.
+    test ("a cancelled choice or a failed fingerprint ends the work visibly with nothing recorded", \() =>
+        first = Drive::started "macos"
+        asked = Printed::tap (first, first, 0)
+        cancelled = Drive::post (asked, Drive::completed (IntegrityLit::kPrintChoose, "{\"cancelled\":true}"))
+        expect (Drive::tickets cancelled, "")
+        expect (Doc::flag (Printed::prints cancelled, "busy"), false)
+        expect (Shown::kinds (Printed::controls cancelled), "button")
+        expect (length (Doc::items (Doc::field (Printed::prints cancelled, "observed"))), 0)
+        failed = Drive::post (Printed::chosen (Printed::tap (cancelled, cancelled, 0)), Drive::failed ("print", "The file exceeds 32 MB"))
+        expect (Printed::message failed, "The file exceeds 32 MB")
+        expect (Doc::flag (Printed::prints failed, "busy"), false)
+        expect (length (Doc::items (Doc::field (Printed::prints failed, "observed"))), 0)
+        expect (Shown::kinds (Printed::inspect failed), "text,stack"))
+
+    // [SECURITY-COLLECTORS-FILES] [SECURITY-PRIVACY]: saved baselines are restored by the launch chain and listed.
+    test ("saved baselines are restored at launch and listed", \() =>
+        saved = Doc::write (Codec::baselines [Integrity::fingerprint (Doc::parse (Printed::result Printed::first), 1699990000)])
+        held = \key => Pick::either (key == "saved/baselines", saved, "")
+        loaded = Drive::post (Drive::started "macos", Drive::completed (TestLit::kLoadFindings, TestLit::kFoundFalse))
+        restored = Drive::deliver (loaded, Drive::completed (TestLit::kLoadBaselines, TestLit::kFoundTrue), held)
+        expect (Drive::tickets restored, TestLit::kLoadHistory)
+        expect (length (Doc::items (Doc::field (Printed::prints restored, "baselines"))), 1)
+        expect (Shown::text (Shown::part (Printed::baselines restored, 0), 0), IntegrityLit::kUsersTestNotes)
+        compared = Printed::hashed (restored, Printed::second)
+        expect (Printed::message compared, "Content changed since the baseline. Review the change; updates may be legitimate."))

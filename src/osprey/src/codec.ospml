@@ -1,0 +1,189 @@
+// Implements [SECURITY-EVIDENCE] and [SECURITY-PRIVACY]: one JSON shape for
+// saved, archived, exported and imported evidence. Imported documents are
+// hostile: `Reports::problem` validates every field before anything is read.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+
+(** Checks the JSON kind of members before a stored or imported document is trusted. *)
+module Shapes
+    (** The JSON kind of `value`, by name: null, bool, int, float, string, array or object. *)
+    export kind value = match value
+        JsonNull => "null"
+        JsonBool _ => "bool"
+        JsonInt _ => "int"
+        JsonFloat _ => "float"
+        JsonString _ => "string"
+        JsonArray _ => "array"
+        JsonObject _ => "object"
+
+    (** True when the member `key` is a string. *)
+    export text (doc, key) = kind (Doc::field (doc, key)) == "string"
+
+    (** True when the member `key` is an integer. *)
+    export number (doc, key) = kind (Doc::field (doc, key)) == "int"
+
+    (** True when the member `key` is an array. *)
+    export array (doc, key) = kind (Doc::field (doc, key)) == "array"
+
+    (** True when the member `key` is an object. *)
+    export object (doc, key) = kind (Doc::field (doc, key)) == "object"
+
+    (** True when every one of `keys` names a string member. *)
+    export texts (doc, keys) = Lists::all (keys, \key => text (doc, key))
+
+    (** A SHA-256 hexadecimal digest; callers decide whether to normalize its case. *)
+    export digest text = byteLength text == 64 && Lists::all (mapList (range (0, 64) |> toList, \index => substring text index (satAdd index 1) ?: "?"), \code => contains "0123456789abcdefABCDEF" code)
+
+    (** Stored arrays share one bounded parser; malformed roots never default to empty. *)
+    export storedArray (text, label) = match byteLength text <= 8000000
+        false => Error(message = "${label} exceed the 8 MB storage limit")
+        true => match jsonDecode text
+            Error _ => Error(message = "${label} are not valid JSON")
+            Success doc => match doc
+                JsonArray rows => Success(value = rows)
+                _ => Error(message = "${label} must be a JSON array")
+
+(** Stored forms of records, sections, findings and baselines, and reading them back. *)
+module Codec
+    factsJson : List<Fact> -> Json
+    factsJson facts = JsonObject (mapList (facts, \item => JsonMember item.factKey (JsonString item.factValue)))
+
+    (** A record in its stored form. *)
+    export evidence : Evidence -> Json
+    evidence item = JsonObject [
+        Doc::str ("id", item.evidenceId), Doc::str ("title", item.heading), Doc::str ("detail", item.summary),
+        Doc::str ("path", item.path), Doc::str ("source", item.source), Doc::num ("observed", item.observed),
+        JsonMember "facts" (factsJson item.facts), Doc::str ("assessment", Rules::key item.rule),
+    ]
+
+    fact member = match member
+        JsonMember key value => Facts::fact (key, jsonText value ?: "")
+
+    (** A record from its stored form; absent members read as empty. *)
+    export readEvidence : Json -> Evidence
+    readEvidence doc = Evidence(
+        evidenceId = Doc::text (doc, "id"), heading = Doc::text (doc, "title"), summary = Doc::text (doc, "detail"),
+        path = Doc::text (doc, "path"), source = Doc::text (doc, "source"), observed = Doc::number (doc, "observed"),
+        facts = Facts::sorted (mapList (Doc::members (Doc::field (doc, "facts")), \member => fact member)),
+        rule = Rules::named (Doc::text (doc, "assessment")) ?: Unassessed,
+    )
+
+    (** A collected section in its stored form, with its coverage, limits and records. *)
+    export section : Section -> Json
+    section item = JsonObject [
+        Doc::str ("category", Areas::key item.area), Doc::str ("state", Coverages::key item.coverage),
+        Doc::str ("reason", item.reason), JsonMember "records" (JsonArray (mapList (item.records, \record => evidence record))),
+        Doc::num ("observed", item.collected),
+    ]
+
+    (** A collected section from its stored form; absent members read as empty. *)
+    export readSection : Json -> Section
+    readSection doc = Section(
+        area = Areas::named (Doc::text (doc, "category")) ?: Files, coverage = Coverages::named (Doc::text (doc, "state")) ?: Failed,
+        reason = Doc::text (doc, "reason"), records = mapList (Doc::items (Doc::field (doc, "records")), \record => readEvidence record),
+        collected = Doc::number (doc, "observed"),
+    )
+
+    (** A section held by the host: empty text means it was never collected. *)
+    export held : string -> Result<Section, string>
+    held text = match text == ""
+        true => Error(message = "not collected")
+        false => Success(value = readSection (Doc::parse text))
+
+    (** A collected section as the JSON text the host holds. *)
+    export sectionText item = Doc::write (section item)
+
+    (** A report of `sections` made at `created`, in schema version 1: the form snapshots and exports are saved in. *)
+    export report (created, sections) = JsonObject [Doc::num ("schema", 1), Doc::num ("created", created), JsonMember "sections" (JsonArray (mapList (sections, \item => section item)))]
+
+    (** A finding in its stored form, with its decision, note and times. *)
+    export finding : Finding -> Json
+    finding item = JsonObject [
+        Doc::str ("id", item.findingId), Doc::str ("category", Areas::key item.findingArea), Doc::str ("rule", Rules::key item.findingRule),
+        JsonMember "evidence" (evidence item.subject), Doc::str ("status", Statuses::key item.status),
+        Doc::num ("firstSeen", item.firstSeen), Doc::num ("lastSeen", item.lastSeen), Doc::str ("reason", item.note), Doc::num ("expires", item.expires),
+    ]
+
+    (** A finding from its stored form; absent members read as empty. *)
+    export readFinding : Json -> Finding
+    readFinding doc = Finding(
+        findingId = Doc::text (doc, "id"), findingArea = Areas::named (Doc::text (doc, "category")) ?: Files,
+        findingRule = Rules::named (Doc::text (doc, "rule")) ?: Unassessed, subject = readEvidence (Doc::field (doc, "evidence")),
+        status = Statuses::named (Doc::text (doc, "status")) ?: Fresh, firstSeen = Doc::number (doc, "firstSeen"),
+        lastSeen = Doc::number (doc, "lastSeen"), note = Doc::text (doc, "reason"), expires = Doc::number (doc, "expires"),
+    )
+
+    (** Findings in their stored form. *)
+    export findings items = JsonArray (mapList (items, \item => finding item))
+
+    (** Findings from their stored form. *)
+    export readFindings doc = mapList (Doc::items doc, \item => readFinding item)
+
+    (** A file fingerprint baseline in its stored form. *)
+    export baseline : Baseline -> Json
+    baseline item = JsonObject [
+        Doc::str ("path", item.baselinePath), Doc::str ("sha256", item.sha256), Doc::num ("bytes", item.bytes),
+        Doc::num ("device", item.device), Doc::num ("inode", item.inode), Doc::num ("observed", item.recorded),
+    ]
+
+    (** A file fingerprint baseline from its stored form. *)
+    export readBaseline : Json -> Baseline
+    readBaseline doc = Baseline(
+        baselinePath = Doc::text (doc, "path"), sha256 = Doc::text (doc, "sha256"), bytes = Doc::number (doc, "bytes"),
+        device = Doc::number (doc, "device"), inode = Doc::number (doc, "inode"), recorded = Doc::number (doc, "observed"),
+    )
+
+    (** Baselines in their stored form. *)
+    export baselines items = JsonArray (mapList (items, \item => baseline item))
+
+    (** Baselines from their stored form. *)
+    export readBaselines doc = mapList (Doc::items doc, \item => readBaseline item)
+
+(** Validates and reads evidence reports: snapshots, exports and imports. *)
+module Reports
+    (** Shared evidence-field validation before a report or saved finding is decoded. *)
+    export evidenceProblem doc = match Shapes::texts (doc, ["id", "title", "detail", "path", "source", "assessment"]) && Shapes::number (doc, "observed") && Shapes::object (doc, "facts")
+        true => ""
+        false => "Evidence record is missing a required field"
+
+    recordsProblem doc =
+        records = Doc::items (Doc::field (doc, "records"))
+        problems = filterList (mapList (records, \record => evidenceProblem record), \problem => problem != "")
+        match listGet problems 0
+            Success problem => problem
+            Error _ => match Lists::distinct (mapList (records, \record => Doc::text (record, "id")))
+                true => ""
+                false => "Evidence contains duplicate identities"
+
+    sectionProblem doc = match Shapes::texts (doc, ["category", "state", "reason"]) && Shapes::array (doc, "records") && Shapes::number (doc, "observed")
+        false => "Evidence section is missing a required field"
+        true => match Areas::named (Doc::text (doc, "category"))
+            Error _ => "Unknown evidence category"
+            Success _ => recordsProblem doc
+
+    sectionsProblem sections =
+        problems = filterList (mapList (sections, \item => sectionProblem item), \problem => problem != "")
+        match listGet problems 0
+            Success problem => problem
+            Error _ => match Lists::distinct (mapList (sections, \item => Doc::text (item, "category")))
+                true => ""
+                false => "Evidence contains duplicate identities"
+
+    (** Why `doc` is not a schema-1 evidence report, or "" when it is one. *)
+    export problem doc = match Doc::number (doc, "schema") == 1 && Shapes::number (doc, "created") && Shapes::array (doc, "sections")
+        false => "Unsupported evidence schema"
+        true => sectionsProblem (Doc::items (Doc::field (doc, "sections")))
+
+    (** The sections of a stored report. *)
+    export sections doc = mapList (Doc::items (Doc::field (doc, "sections")), \item => Codec::readSection item)
+
+    (** A bounded imported report, validated before any field is trusted. *)
+    export read text = match byteLength text > 8000000
+        true => Error(message = "Evidence exceeds storage limit")
+        false => match jsonDecode text
+            Error _ => Error(message = "The evidence file is not valid JSON")
+            Success doc => match problem doc
+                "" => Success(value = doc)
+                reason => Error(message = reason)

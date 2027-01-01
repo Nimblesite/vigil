@@ -1,0 +1,28 @@
+// [SECURITY-ADVISORIES-KEV-IDENTITY]: empty inventories supply no completed security checks.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Codec
+import vigil::Facts
+import vigil::Findings
+
+(** Real saved-warning and catalog interactions with unchecked empty inventories. *)
+module KevEmpty
+    empty (session, area) = Snap::hold (session, "section/${vigil::Areas::key area}", Codec::sectionText (Flags::section (area, vigil::Available, [])))
+
+    (** No completed version checks means no evidence for resolving the saved warning. *)
+    export preserves () =
+        warning = Flags::record (KevAge::identifier, vigil::KnownExploited)
+        opened = WarningAIRun::opened (vigil::Advisories, warning)
+        inventories = empty (empty (opened, vigil::Apps), vigil::Packages)
+        done = KevAge::catalog (inventories, satSub (satAdd KevAge::base (vigil::Time::days 1)) 10)
+        record = KevRun::entry (done, KevAge::identifier)
+        expect (Facts::get (record.facts, "applicability"), "not assessed")
+        expect (Facts::get (record.facts, "check.kev.installed"), "")
+        expect (Findings::resolves (vigil::KnownExploited, record), false)
+        kept = filterList (Snap::findings done, \finding => Doc::text (finding, "rule") == "known-exploited")
+        expect (length kept, 1)
+        expect (Doc::text (listGet kept 0 ?: JsonNull, "status"), "new")
+
+kevEmptyAssessmentSuite () =
+    test ("empty inventories without completed security checks cannot clear a recorded KEV warning", \() => KevEmpty::preserves ())

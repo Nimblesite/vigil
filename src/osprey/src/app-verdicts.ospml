@@ -1,0 +1,130 @@
+// [SECURITY-APPS-VULNERABILITIES]: every app check ends in a recorded,
+// named outcome with its source, request, candidates, matches and time. No
+// outcome is a safety verdict, and a gap is never shown as a pass.
+namespace vigil
+
+import ui::Doc
+import ui::Pick
+
+(** App records as the check builds them: macOS, entitlements and the NVD target ([SECURITY-APPS-VULNERABILITIES]). *)
+module AppRecords
+    (** The macOS record from `sw_vers`; Apple ships the built-in apps with it. *)
+    export system (version, now) = Parse::evidence (AppChecks::system, "macOS", "Version ${version} · Apple’s built-in apps ship with this release", "", "sw_vers -productVersion", now, [Facts::fact ("version", version), Facts::fact ("signing", "system"), Facts::fact ("sandbox", "system")])
+
+    (** A command's exit status as recorded, or `Not recorded`. *)
+    export status result = Pick::either (Shapes::number (result, "status"), toString (Doc::number (result, "status")), "Not recorded")
+
+    (** `record` with the entitlements `codesign` reported after its signature validated; unreadable output keeps the sandbox unknown. *)
+    export entitled (record, output, now) = match Signing::entitlements (Doc::parse output)
+        Error problem => Signing::unreadable (record, problem, now)
+        Success keys => Signing::verified (record, keys, Doc::parse output, now)
+
+    (** The NVD identity to query, or the named reason none is queried. *)
+    export route record = match Identities::cpe record
+        Error _ => "unlisted"
+        Success _ => Pick::either (Nvd::comparable (Facts::get (record.facts, "version")), "nvd", "unversioned")
+
+    (** `record` ready for its first NVD page, or settled with the reason NVD is not queried. *)
+    export targeted (record, now) = match route record
+        "nvd" => match record.evidenceId == AppChecks::system || Facts::get (record.facts, "app.publisher.result") == "verified"
+            true => record(facts = Facts::set (Facts::set (Facts::set (record.facts, "app.cpe", Identities::cpe record ?: ""), "app.next", "0"), "version.observedAt", toString now))
+            false => Verdicts::settled (record, Verdicts::unverifiedIdentity, now)
+        kind => Verdicts::settled (record, kind, now)
+
+(** The outcome of an app check, recorded as positive evidence ([SECURITY-APPS-VULNERABILITIES]). *)
+module Verdicts
+    (** The database every recorded outcome names. *)
+    export database = "NIST NVD CVE API 2.0"
+
+    (** Fact key and verdict constants shared across app checks. *)
+    export unverifiedIdentity = "identity-unverified"
+    kExploited = "app.exploited"
+    kUnresolved = "app.unresolved"
+
+    stamped (record, kind, now) = Facts::set (Facts::set (Facts::set (record.facts, "app.check", kind), "app.checkedAt", toString now), "app.database", database)
+
+    sentence (record, kind) = match kind
+        "unlisted" => "Vigil has no reviewed NVD mapping for this app: a coverage limitation, not a security finding."
+        "unversioned" => "Version “${Facts::get (record.facts, "version")}” cannot be compared with NVD records; NVD was not queried."
+        "unverified" => "The signature did not validate, so its identity is untrusted and NVD was not queried."
+        "identity-unverified" => "Publisher and signed-version authentication did not complete; NVD was not queried."
+        _ => "Checked against NIST NVD: no published CVE lists this version as vulnerable. This does not establish safety."
+
+    (** `record` settled as `kind`, with the sentence that says what was and was not checked. *)
+    export settled (record, kind, now) = record(summary = "${record.summary} ${sentence (record, kind)}", facts = stamped (record, kind, now))
+
+    (** `record` whose signature did not validate: NVD is not queried for an untrusted identity. *)
+    export unverified (record, now) = settled (record, "unverified", now)
+
+    (** `record` whose NVD check failed; earlier warnings remain unresolved. *)
+    export failed (record, problem, now) =
+        // [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]: partial discovery is evidence.
+        confirmed = (parseInt (Facts::get (record.facts, "app.count")) ?: 0) > 0 && Facts::get (record.facts, "app.cves") != ""
+        kept = match confirmed
+            true => listed (record, now)
+            false => record(facts = stamped (record, "failed", now))
+        kept(summary = "${kept.summary} NVD check failed: ${problem}. Retry the app check; earlier warnings remain unresolved.", facts = Facts::set (kept.facts, "app.problem", problem))
+
+    joined (existing, added) = match existing == ""
+        true => join added ", "
+        false => Pick::either (length added == 0, existing, "${existing}, ${join added ", "}")
+
+    highest (current, found) = foldList (found, current, \(best, cve) => Pick::either (Nvd::rank (Nvd::severity cve) > Nvd::rank best, Nvd::severity cve, best))
+
+    gathered (facts, found) =
+        listed = Facts::set (facts, "app.cves", joined (Facts::get (facts, "app.cves"), mapList (found, \cve => "${Doc::text (cve, "id")} (${Nvd::severity cve})")))
+        exploited = Facts::set (listed, kExploited, joined (Facts::get (facts, kExploited), mapList (filterList (found, Nvd::exploited), \cve => Doc::text (cve, "id"))))
+        counted = Facts::set (exploited, "app.count", toString (satAdd (parseInt (Facts::get (facts, "app.count")) ?: 0) (length found)))
+        Facts::set (Facts::set (counted, "app.highest", highest (Facts::get (facts, "app.highest"), found)), "app.source", Pick::either (Facts::get (facts, "app.source") == "" && length found > 0, "https://nvd.nist.gov/vuln/detail/${Doc::text (listGet found 0 ?: JsonNull, "id")}", Facts::get (facts, "app.source")))
+
+    (** Record the query when it is issued, including requests that fail before any page arrives. *)
+    export requested record =
+        cpe = Facts::get (record.facts, "app.cpe")
+        queried = Pick::either (Facts::get (record.facts, "app.query") == "", Facts::set (record.facts, "app.query", Nvd::address (cpe, 0)), record.facts)
+        record(facts = queried)
+
+    received (record, doc, next) =
+        cpe = Facts::get (record.facts, "app.cpe")
+        facts = Facts::set (Facts::set (Facts::set (record.facts, "app.candidates", toString next), "app.nvdTime", Doc::text (doc, "timestamp")), "app.next", toString next)
+        context = CpeContext(contextOs = Facts::get (facts, "app.environment.os"), contextNames = [])
+        assessment = Nvd::assessment (doc, cpe, context)
+        unresolved = Facts::set (facts, kUnresolved, joined (Facts::get (facts, kUnresolved), assessment.assessmentUnknowns))
+        record(facts = gathered (unresolved, assessment.assessmentMatches))
+
+    // A page out of sequence, or one that cannot advance, ends the check as failed rather than as a pass.
+    (** `record` after one NVD page: matches gathered, then the next page, a conclusion or a failure. *)
+    export paged (record, doc, now) =
+        next = satAdd (Doc::number (doc, "startIndex")) (Doc::number (doc, "resultsPerPage"))
+        more = next < Doc::number (doc, "totalResults")
+        match Doc::number (doc, "startIndex") == (parseInt (Facts::get (record.facts, "app.next")) ?: 0) && (more == false || Doc::number (doc, "resultsPerPage") > 0)
+            false => failed (record, "NVD returned an unexpected page", now)
+            true => match more
+                false => concluded (received (record, doc, next), now)
+                true => Pick::either (next >= Nvd::candidates, failed (received (record, doc, next), "more than ${Nvd::candidates} NVD candidates; applicability evaluation is incomplete", now), received (record, doc, next))
+
+    exploitation record = Pick::either (Facts::get (record.facts, kExploited) == "", "", "; known exploited per CISA KEV: ${Facts::get (record.facts, kExploited)}")
+
+    // [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]: an unobserved prerequisite is neither affected nor clear.
+    unresolved record = "Applicability unresolved for ${Facts::get (record.facts, kUnresolved)}. Look up the listed CVE identifiers in NVD and review their affected versions; the available evidence does not establish applicability"
+
+    concluded (record, now) = match Facts::get (record.facts, kUnresolved) == ""
+        true => listed (record, now)
+        false => match parseInt (Facts::get (record.facts, "app.count")) ?: 0
+            0 => failed (record, unresolved record, now)
+            _ =>
+                found = listed (record, now)
+                found(facts = Facts::set (found.facts, "app.problem", unresolved record))
+
+    listed (record, now) = match parseInt (Facts::get (record.facts, "app.count")) ?: 0
+        0 => settled (record, "clear", now)
+        count => record(summary = "${record.summary} NIST NVD lists ${count} CVEs whose vulnerable configurations include this version (highest ${Facts::get (record.facts, "app.highest")}${exploitation record}). Update it.", facts = stamped (record, "affected", now))
+
+    tally (records, kind) = length (filterList (records, \record => Facts::get (record.facts, "app.check") == kind))
+
+    gaps records = foldList (["unlisted", "unversioned", "unverified", unverifiedIdentity, "failed"], length (filterList (records, \record => Facts::get (record.facts, kUnresolved) != "" || Facts::get (record.facts, "app.problem") != "")), \(total, kind) => satAdd total (tally (records, kind)))
+
+    (** The checked section: incomplete checks make it partial, and its reason counts every outcome. *)
+    export section (item, base, marker, now) =
+        records = item.records
+        counts = "${tally (records, "affected")} with CVEs listed for their installed version; ${tally (records, "clear")} with none listed; ${tally (records, "unlisted")} without a reviewed NVD identity; ${tally (records, "unversioned")} with versions NVD cannot compare; ${tally (records, "unverified")} whose signature did not validate; ${tally (records, unverifiedIdentity)} without authenticated publisher/version; ${tally (records, "failed")} failed."
+        item(coverage = Pick::either (gaps records == 0, item.coverage, Partial), reason = "${base}${marker}codesign verified signatures locally; ${database} checked macOS and each identified app at ${Time::clock (now, 0)} UTC: ${counts} NVD lists published CVEs only; no listed CVE does not establish safety.")

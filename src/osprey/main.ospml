@@ -1,0 +1,29 @@
+// Implements [UI-PROTOCOL], [UI-HOST] and [SECURITY-PRODUCT]: the two functions the Swift
+// backend calls, exported as `osprey_app_start` and `osprey_app_dispatch`
+// (`--target=macos`, as in Osprey's macOS storage example). The host answers
+// `vigil_slice` with `@_cdecl`: a host-held slice as text, empty when unknown.
+// Swift strings passed in are borrowed for the call; a string the import
+// returns must stay valid for the rest of the process.
+namespace app
+
+import vigil::Envelope
+import vigil::Launch
+import vigil::Palette
+import vigil::Regions
+import vigil::Restore
+import vigil::Slices
+import vigil::Update
+
+extern vigil_slice (key : string) -> string
+
+(** The first envelope for the host context JSON (`now`, `offset`, `platform`, `home`). *)
+start source =
+    handle ui::Slices
+        fetch key => vigil_slice key
+    Envelope::start (source, \context => Launch::init context, \(before, after, frames, writes) => Regions::render (before, after, frames, writes), \store => Slices::save store, Palette::theme ())
+
+(** The next envelope after one host event, given the `state` the last envelope returned. *)
+dispatch (saved, event) =
+    handle ui::Slices
+        fetch key => vigil_slice key
+    Envelope::dispatch (saved, event, \(context, store, message) => Update::update (context, store, message), \(before, after, frames, writes) => Regions::render (before, after, frames, writes), \store => Slices::save store, \doc => Restore::store doc)

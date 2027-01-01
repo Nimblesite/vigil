@@ -1,0 +1,101 @@
+// [SECURITY-PACKAGES-SOURCES-GITHUB]: malformed source dates cannot suppress leads.
+// Calendar arithmetic for Unix seconds: display in the host's UTC offset and
+// `ps` launch times, which the host runs with TZ=UTC. Saturating operators
+// keep these total (Howard Hinnant's civil-date algorithms).
+namespace vigil
+
+import ui::Pick
+
+type Civil =
+    year : int
+    month : int
+    day : int
+
+(** Calendar and clock arithmetic in UTC with an explicit offset, saturating rather than overflowing. *)
+module Time
+    (** Seconds in a day. *)
+    export day = 86400
+
+    (** Seconds in `n` days, saturating rather than overflowing. *)
+    export days n = satMul n day
+
+    // Callers pass positive constant divisors, so neither arm can run.
+    floorDiv (value, divisor) =
+        handle Arith
+            overflow _ _ _ wrapped => wrapped
+            remainderByZero dividend => dividend
+        Pick::either (value >= 0, intDiv value divisor, satSub (intDiv (satAdd value 1) divisor) 1)
+
+    shifted month = Pick::either (month <= 2, satAdd month 9, satSub month 3)
+
+    (** Days since 1970-01-01 for a proleptic Gregorian date. *)
+    export fromCivil (year, month, date) =
+        y = Pick::either (month <= 2, satSub year 1, year)
+        era = floorDiv (y, 400)
+        yoe = satSub y (satMul era 400)
+        doy = satAdd (intDiv (satAdd (satMul 153 (shifted month)) 2) 5) (satSub date 1)
+        doe = satAdd (satSub (satAdd (satMul yoe 365) (intDiv yoe 4)) (intDiv yoe 100)) doy
+        satSub (satAdd (satMul era 146097) doe) 719468
+
+    civilOf (yoe, era, doe) =
+        doy = satSub doe (satSub (satAdd (satMul 365 yoe) (intDiv yoe 4)) (intDiv yoe 100))
+        mp = intDiv (satAdd (satMul 5 doy) 2) 153
+        date = satAdd (satSub doy (intDiv (satAdd (satMul 153 mp) 2) 5)) 1
+        month = Pick::either (mp < 10, satAdd mp 3, satSub mp 9)
+        year = satAdd yoe (satMul era 400)
+        Civil(year = Pick::either (month <= 2, satAdd year 1, year), month = month, day = date)
+
+    (** The proleptic Gregorian date `days` after 1970-01-01. *)
+    export toCivil days =
+        z = satAdd days 719468
+        era = floorDiv (z, 146097)
+        doe = satSub z (satMul era 146097)
+        yoe = intDiv (satSub (satAdd (satSub doe (intDiv doe 1460)) (intDiv doe 36524)) (intDiv doe 146096)) 365
+        civilOf (yoe, era, doe)
+
+    two value = padStart (toString value) 2 "0" ?: toString value
+
+    (** `2026-10-23 11:42` in the host's offset; 0 means never. *)
+    export show (seconds, offset) = match seconds <= 0
+        true => "Never"
+        false =>
+            local = satAdd seconds offset
+            date = toCivil (floorDiv (local, day))
+            clock = satSub local (satMul (floorDiv (local, day)) day)
+            "${date.year}-${two date.month}-${two date.day} ${two (intDiv clock 3600)}:${two (intDiv (satSub clock (satMul (intDiv clock 3600) 3600)) 60)}"
+
+    (** The time of day of `seconds` as `HH:MM:SS`, shifted by the UTC `offset` in seconds. *)
+    export clock (seconds, offset) =
+        local = satAdd seconds offset
+        rest = satSub local (satMul (floorDiv (local, day)) day)
+        "${two (intDiv rest 3600)}:${two (intDiv (satSub rest (satMul (intDiv rest 3600) 3600)) 60)}:${two (satSub rest (satMul (intDiv rest 60) 60))}"
+
+    component (text, start, end) = parseInt (substring text start end ?: "") ?: -1
+
+    (** Strict positive Unix timestamp from canonical second-precision UTC RFC 3339. *)
+    export iso text =
+        date = fromCivil (component (text, 0, 4), component (text, 5, 7), component (text, 8, 10))
+        seconds = satAdd (satAdd (satMul (component (text, 11, 13)) 3600) (satMul (component (text, 14, 16)) 60)) (component (text, 17, 19))
+        stamp = satAdd (satMul date day) seconds
+        rendered = "${substring (show (stamp, 0)) 0 10 ?: ""}T${clock (stamp, 0)}Z"
+        Pick::either (byteLength text == 20 && stamp > 0 && text == rendered, Success(value = stamp), Error(message = "Unsupported or invalid UTC timestamp"))
+
+    months () = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    monthNumber name = range (0, 12) |> fold 0 (\(found, index) => Pick::either ((listGet (months ()) index ?: "") == name, satAdd index 1, found))
+
+    seconds clock = match split clock ":"
+        Success parts => match length parts == 3
+            true => satAdd (satAdd (satMul (parseInt (listGet parts 0 ?: "") ?: 0) 3600) (satMul (parseInt (listGet parts 1 ?: "") ?: 0) 60)) (parseInt (listGet parts 2 ?: "") ?: 0)
+            false => 0
+        Error _ => 0
+
+    (** Unix seconds for a `ps` lstart such as `Thu Oct 23 11:42:01 2026` printed in UTC. *)
+    export launched text =
+        parts = words text
+        month = monthNumber (listGet parts 1 ?: "")
+        date = parseInt (listGet parts 2 ?: "") ?: 0
+        year = parseInt (listGet parts 4 ?: "") ?: 0
+        match length parts == 5 && month > 0 && date > 0 && year > 0
+            true => Success(value = satAdd (satMul (fromCivil (year, month, date)) day) (seconds (listGet parts 3 ?: "")))
+            false => Error(message = "Unrecognized process start time")

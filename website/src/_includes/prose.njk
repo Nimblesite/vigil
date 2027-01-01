@@ -1,0 +1,10 @@
+---
+layout: base.njk
+---
+<article class="prose{% if art %} story{% endif %}">
+<a href="{% if tags %}/journal/{% else %}/{% endif %}">← {% if tags %}The journal{% else %}Home{% endif %}</a>
+<p class="eyebrow">{{ category or "The Vigil field guide" }}{% if reading %} · {{ reading }}{% endif %}</p>
+<h1>{{ title }}</h1><p class="lede">{{ description }}</p>
+{% if art %}<img src="/assets/{{ art }}.svg" alt="" width="{% if art == "aperture" %}1440{% else %}800{% endif %}" height="{% if art == "aperture" %}700{% else %}520{% endif %}" fetchpriority="high">{% endif %}
+{{ content | safe }}
+</article>

@@ -1,0 +1,207 @@
+// [SECURITY-APPS-VULNERABILITIES] [SECURITY-APPS-VULNERABILITIES-NVD]: a
+// failed source is a named outcome, never a pass, and the evaluator applies
+// each CVE's own configurations to the exact installed version on macOS.
+namespace vigiltests
+
+import ui::Doc
+import vigil::AppChecks
+import vigil::Nvd
+import vigil::Verdicts
+
+module AppCheckFailuresLit
+    export kStatus503 = "{\"status\":503}"
+
+(** Reads a page outcome as its failure text. *)
+module Pages
+    (** The failure message, or `accepted` for a page that passed validation. *)
+    export problem outcome = match outcome
+        Success _ => "accepted"
+        Error failure => failure
+
+    (** An unsupported order is a test failure, never an equality fallback. *)
+    export comparison (left, right, wanted) = match Nvd::compare (left, right)
+        Error problem => expect (problem, "")
+        Success actual => expect (actual, wanted)
+
+macOsAny = "cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*"
+runtimeAny = "cpe:2.3:a:example:runtime:-:*:*:*:*:*:*:*"
+firefoxApp = "/Applications/Firefox.app"
+kCheckPace = "check-pace"
+kCheckNvd = "check-nvd"
+kAppCheck = "app.check"
+kAppProblem = "app.problem"
+kInvalidNvd = "NVD page lacks the CVE API 2.0 shape, valid CVE identifiers or typed applicability criteria"
+
+macosUnboundedSuite () =
+    // [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]: NVD's versionless macos identity also names classic Mac OS.
+    // https://nvd.nist.gov/vuln/detail/CVE-2001-0102 describes Mac OS 9, not every later macOS release.
+    test ("versionless classic Mac OS candidates cannot establish a modern macOS vulnerability or clearance", \() =>
+        entries = mapList (["CVE-1999-0590", "CVE-2001-0102"], \identifier => NvdPage::single (identifier, "HIGH", "cpe:2.3:o:apple:macos:*:*:*:*:*:*:*:*", "true", ""))
+        checked = AppRun::page (AppRun::ok (Walk::started (), "check-os", "26.7.1"), NvdPage::page (0, 2, 2, entries))
+        expect (Walk::fact (checked, "macos", kAppCheck), "failed")
+        expect (Walk::fact (checked, "macos", "app.count"), "0")
+        expect (Walk::fact (checked, "macos", "app.cves"), "")
+        expect (contains (Walk::fact (checked, "macos", "app.unresolved")) "CVE-2001-0102", true)
+        expect (contains ((Walk::record (checked, "macos")).summary) "no published CVE", false)
+        done = Walk::late (Walk::early checked)
+        expect (AppRun::shows (done, "inventory", "2 CVEs listed for 26.7.1"), false)
+        expect (Walk::fact (done, "macos", kAppCheck), "failed")
+        control = Walk::macos (Walk::started ())
+        expect (Walk::fact (control, "macos", kAppCheck), "affected")
+        expect (Walk::fact (control, "macos", "app.count"), "1"))
+
+appCheckFailures () =
+    macosUnboundedSuite ()
+    // [SECURITY-APPS-VULNERABILITIES-DELIVERY]: a temporary source outage gets bounded, paced recovery.
+    test ("temporary NVD unavailability retries with pacing and stops after three attempts", \() =>
+        asked = AppRun::ok (AppRun::ok (Walk::started (), "check-os", "26.7.1"), kCheckPace, "")
+        retrying = Snap::done (asked, kCheckNvd, AppCheckFailuresLit::kStatus503)
+        expect (Snap::tickets retrying, "scan:${Snap::generation retrying}:${kCheckPace}")
+        expect (Walk::fact (retrying, "macos", kAppCheck), "")
+        expect (Doc::text (Snap::request retrying, "executable"), "/bin/sleep")
+        match Snap::tickets retrying == "scan:${Snap::generation retrying}:${kCheckPace}"
+            false => expect ("Source failure abandoned immediately", "Paced bounded retry")
+            true =>
+                recovered = Walk::late (Walk::early (AppRun::page (retrying, NvdPage::macos ())))
+                expect (Walk::fact (recovered, "macos", kAppCheck), "affected")
+                expect (AppRun::shows (recovered, "inventory", "1 CVEs listed for 26.7.1"), true)
+                twice = Snap::done (AppRun::ok (retrying, kCheckPace, ""), kCheckNvd, AppCheckFailuresLit::kStatus503)
+                expect (Snap::tickets twice, "scan:${Snap::generation twice}:${kCheckPace}")
+                exhausted = Snap::done (AppRun::ok (twice, kCheckPace, ""), kCheckNvd, AppCheckFailuresLit::kStatus503)
+                expect (Snap::tickets exhausted, "scan:${Snap::generation exhausted}:check-verify")
+                expect (Walk::fact (exhausted, "macos", kAppCheck), "failed")
+                expect (contains (Walk::fact (exhausted, "macos", kAppProblem)) "503", true)
+                expect (Walk::fact (exhausted, "macos", "app.query"), AppRun::address ("cpe:2.3:o:apple:macos:26.7.1", 0)))
+
+    // [SECURITY-APPS-VULNERABILITIES]: every failure is recorded on its app, the rest are still checked, and the section stays partial.
+    test ("unreadable macOS, failed requests and malformed NVD pages fail only their app and keep the section partial", \() =>
+        started = Walk::started ()
+        lost = Snap::broke (started, "check-os", "sw_vers timed out")
+        expect (Walk::fact (lost, "macos", kAppCheck), "failed")
+        expect (Walk::fact (lost, "macos", kAppProblem), "sw_vers timed out")
+        expect (Snap::tickets lost, "scan:${Snap::generation started}:check-verify")
+        calculator = AppRun::ok (Snap::ran (lost, TestLit::kCheckVerify, 1, "", "invalid"), TestLit::kCheckVerify, "")
+        firefox = AppRun::ok (calculator, "check-entitlements", "[1]")
+        expect (Walk::fact (firefox, "/System/Applications/Calculator.app", "sandbox"), "unknown")
+        requested = AppRun::ok (AppRun::signed (firefox, "null"), kCheckPace, "")
+        expect (contains (Doc::write (Doc::field (Snap::request requested, "headers"))) "Vigil", true)
+        offline = Snap::broke (requested, kCheckNvd, "The Internet connection appears to be offline.")
+        expect (Walk::fact (offline, firefoxApp, kAppCheck), "failed")
+        expect (Walk::fact (offline, firefoxApp, "app.query"), AppRun::address ("cpe:2.3:a:mozilla:firefox:152.0.6", 0))
+        expect (contains ((Walk::record (offline, firefoxApp)).summary) "NVD check failed: The Internet connection appears to be offline.", true)
+        odd = Snap::ran (AppRun::ok (offline, TestLit::kCheckVerify, ""), "check-entitlements", 1, "", "no blob")
+        limited = Snap::done (AppRun::ok (AppRun::signed (odd, "null"), kCheckPace, ""), kCheckNvd, "{\"status\":403}")
+        expect (Walk::fact (limited, TestLit::kApplicationsSafariApp, kAppProblem), "NVD HTTP 403; retry later or review connectivity")
+        expect (Walk::fact (limited, TestLit::kApplicationsSafariApp, "app.query"), AppRun::address ("cpe:2.3:a:apple:safari:18.0", 0))
+        done = AppRun::signed (limited, "null")
+        expect (Snap::summary (done, vigil::Apps), "partial:7")
+        expect (contains (Snap::reason (done, vigil::Apps)) "3 failed.", true)
+        expect (AppRun::shows (done, "inventory", "NVD check failed"), true)
+        selected = CheckProof::open (Snap::chose (done, "inventory", 0, firefoxApp), "detail", Snap::step)
+        expect (AppRun::shows (selected, "detail", AppRun::address ("cpe:2.3:a:mozilla:firefox:152.0.6", 0)), true)
+        expect (AppRun::shows (selected, "detail", "No action is needed"), false)
+        expect (AppRun::shows (selected, "detail", "Review the check details"), true)
+        clear = Snap::chose (Walk::finished (), "inventory", 0, firefoxApp)
+        expect (AppRun::shows (clear, "detail", "No action is needed if you trust its developer"), true))
+
+    test ("malformed, out-of-sequence and oversized NVD pages are failures, never empty results", \() =>
+        untrusted = vigil::AppRecords::targeted (AppInventory::app (TestLit::kApplicationsSafariApp, "com.apple.Safari", "18.0"), 5)
+        expect (vigil::Facts::get (untrusted.facts, "app.next"), "")
+        expect (vigil::Facts::get (untrusted.facts, kAppCheck), "identity-unverified")
+        authenticated = PublisherFixture::identity (PublisherFixture::afterSignature TestLit::kFixtureFirefoxApp, 0)
+        record = Walk::record (authenticated, TestLit::kFixtureFirefoxApp)
+        expect (vigil::Facts::get (record.facts, "app.publisher.result"), "verified")
+        target = vigil::AppRecords::targeted (record, 5)
+        expect (vigil::Facts::get (target.facts, "app.next"), "0")
+        expect (Pages::problem (Nvd::read "not json"), "NVD returned invalid JSON")
+        expect (Pages::problem (Nvd::read "{\"format\":\"NVD_CVE\"}"), kInvalidNvd)
+        expect (Pages::problem (Nvd::read (NvdPage::macos ())), "accepted")
+        badBound = NvdPage::single ("CVE-2026-1112", "LOW", "cpe:2.3:a:apple:safari:*:*:*:*:*:*:*:*", "true", ",\"versionEndExcluding\":18")
+        expect (Pages::problem (Nvd::read (NvdPage::page (0, 1, 1, [badBound]))), kInvalidNvd)
+        badCpe = NvdPage::single ("CVE-2026-1113", "LOW", "safari", "true", "")
+        expect (Pages::problem (Nvd::read (NvdPage::page (0, 1, 1, [badCpe]))), kInvalidNvd)
+        skipped = Verdicts::paged (target, Doc::parse (NvdPage::page (200, 1, 400, [NvdPage::cve ("CVE-2026-1111", "LOW", "", [])])), 5)
+        expect (vigil::Facts::get (skipped.facts, kAppProblem), "NVD returned an unexpected page")
+        stalled = Verdicts::paged (target, Doc::parse (NvdPage::page (0, 0, 3, [])), 5)
+        expect (vigil::Facts::get (stalled.facts, kAppCheck), "failed")
+        flooded = Verdicts::paged (target(facts = vigil::Facts::set (target.facts, "app.next", "4800")), Doc::parse (NvdPage::page (4800, 200, 9000, [])), 5)
+        expect (vigil::Facts::get (flooded.facts, kAppProblem), "more than 5000 NVD candidates; applicability evaluation is incomplete")
+        expect (AppChecks::owns kCheckNvd, true)
+        expect (AppChecks::owns TestLit::kInspectVerify, false))
+
+nvdEvaluationSuite () =
+    // [SECURITY-APPS-VULNERABILITIES-NVD]: version ranges, exact versions, operators, negation and platforms decide applicability.
+    test ("NVD applicability honours version bounds, exact versions, operators, negation and the macOS platform", \() =>
+        cpe = "cpe:2.3:a:mozilla:firefox:152.0.6:*:*:*:*:macos:*:*"
+        ranged = \bounds => Nvd::applies (NvdPage::record (NvdPage::single (TestLit::kCve20260001, "LOW", "cpe:2.3:a:mozilla:firefox:*:*:*:*:*:*:*:*", "true", bounds)), cpe)
+        expect (ranged ",\"versionEndExcluding\":\"152.0.6\"", false)
+        expect (ranged ",\"versionEndIncluding\":\"152.0.6\"", true)
+        expect (ranged ",\"versionStartIncluding\":\"152.0.6\"", true)
+        expect (ranged ",\"versionStartExcluding\":\"152.0.6\"", false)
+        expect (ranged ",\"versionStartIncluding\":\"100\",\"versionEndExcluding\":\"152.0.10\"", true)
+        expect (ranged "", true)
+        exact = \criteria => Nvd::applies (NvdPage::record (NvdPage::single ("CVE-2026-0002", "LOW", criteria, "true", "")), cpe)
+        expect (exact "cpe:2.3:a:mozilla:firefox:152.0.6:*:*:*:*:*:*:*", true)
+        expect (exact "cpe:2.3:a:mozilla:firefox:152.0.5:*:*:*:*:*:*:*", false)
+        expect (exact "cpe:2.3:a:mozilla:firefox:-:*:*:*:*:*:*:*", false)
+        expect (exact "cpe:2.3:a:mozilla:thunderbird:152.0.6:*:*:*:*:*:*:*", false)
+        // [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]: CPE attributes are not ignored.
+        expect (exact "cpe:2.3:a:mozilla:firefox:152.0.6:*:*:*:*:android:*:*", false)
+        expect (exact "cpe:2.3:a:mozilla:firefox:152.0.6:*:*:*:*:macos:*:*", true)
+        expect (exact "cpe:2.3:a:mozilla:firefox:152.0.6:beta:*:*:*:*:*:*", false)
+        enterprise = NvdPage::single ("CVE-2026-0009", "LOW", "cpe:2.3:a:mozilla:firefox:152.0.6:*:*:*:enterprise:*:*:*", "true", "")
+        expect (Nvd::verdict (NvdPage::record enterprise, cpe), "unknown")
+        firefox = NvdPage::entry ("cpe:2.3:a:mozilla:firefox:*:*:*:*:*:*:*:*", "true", "")
+        environment = vigil::CpeContext(contextOs = "cpe:2.3:o:apple:macos:26.0", contextNames = [])
+        platform = \criteria =>
+            other = NvdPage::entry (criteria, "false", "")
+            (Nvd::classification (NvdPage::record (NvdPage::paired ("CVE-2026-0003", "LOW", firefox, other, "false")), cpe, environment)) == (vigil::CpeTrue)
+        expect (platform "cpe:2.3:o:apple:macos:*:*:*:*:*:*:*:*", true)
+        // NIST IR 7696: NA is not ANY; no unverified product alias is substituted.
+        expect (platform macOsAny, false)
+        expect (platform "cpe:2.3:o:apple:mac_os_x:-:*:*:*:*:*:*:*", false)
+        expect (platform "cpe:2.3:o:linux:linux_kernel:-:*:*:*:*:*:*:*", false)
+        // [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]: unobserved software and macOS versions leave the verdict unknown, never affected.
+        expect (platform runtimeAny, false)
+        expect (platform "cpe:2.3:o:apple:macos:15.0:*:*:*:*:*:*:*", false)
+        runtimeEntry = NvdPage::entry (runtimeAny, "false", "")
+        expect (Nvd::verdict (NvdPage::record (NvdPage::paired ("CVE-2026-0007", "LOW", firefox, runtimeEntry, "false")), cpe), "unknown")
+        expect (Nvd::verdict (NvdPage::record (NvdPage::paired ("CVE-2026-0008", "LOW", firefox, runtimeEntry, "true")), cpe), "unknown")
+        macEntry = NvdPage::entry (macOsAny, "false", "")
+        negated = Nvd::applies (NvdPage::record (NvdPage::paired ("CVE-2026-0004", "LOW", firefox, macEntry, "true")), cpe)
+        expect (negated, false)
+        winEntry = NvdPage::entry ("cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*", "false", "")
+        bothNode = NvdPage::node ("AND", "false", [firefox, winEntry])
+        both = Nvd::applies (NvdPage::record (NvdPage::cve ("CVE-2026-0005", "LOW", "", [NvdPage::config ("OR", [bothNode])])), cpe)
+        expect (both, false)
+        expect (Nvd::applies (NvdPage::record (NvdPage::single ("CVE-2026-0006", "LOW", macOsAny, "false", "")), cpe), false))
+
+    test ("versions compare by segment, severities prefer the newest CVSS and identifiers stay URL-safe", \() =>
+        Pages::comparison ("152.0.10", "152.0.9", 1)
+        Pages::comparison ("26.0", "26.0.0", 0)
+        unsupported = match Nvd::compare ("1.2b", "1.2a")
+            Error problem => contains problem "Unsupported"
+            Success _ => false
+        expect (unsupported, true)
+        Pages::comparison ("1.10", "1.9", 1)
+        Pages::comparison ("2", "10", 0 - 1)
+        expect (Nvd::severity (Doc::parse "{\"metrics\":{\"cvssMetricV40\":[{\"cvssData\":{\"baseSeverity\":\"CRITICAL\"}}],\"cvssMetricV31\":[{\"cvssData\":{\"baseSeverity\":\"HIGH\"}}]}}"), "CRITICAL")
+        expect (Nvd::severity (Doc::parse "{\"metrics\":{\"cvssMetricV2\":[{\"baseSeverity\":\"MEDIUM\"}]}}"), "MEDIUM")
+        expect (Nvd::severity (Doc::parse "{\"metrics\":{}}"), "UNSCORED")
+        expect (Nvd::rank "LOW", 1)
+        expect (Nvd::rank "UNSCORED", 0)
+        expect (Nvd::comparable "152.0.6", true)
+        expect (Nvd::comparable "unknown", false)
+        expect (Nvd::comparable "1.0&x=1", false)
+        expect (Nvd::comparable "", false))
+
+    // [SECURITY-APPS-VULNERABILITIES-IDENTITY]: a reviewed bundle names NVD's own dictionary product; no name is guessed.
+    test ("reviewed app identities query NVD's own product names and an unreviewed app is never queried", \() =>
+        identity = \(bundle, version) => vigil::Identities::cpe (AppInventory::app ("/Applications/Reviewed.app", bundle, version)) ?: "none"
+        expect (identity ("dev.zed.Zed", "1.24.2"), "cpe:2.3:a:zed:zed:1.24.2")
+        expect (identity ("com.googlecode.iterm2", "3.5.11"), "cpe:2.3:a:iterm2:iterm2:3.5.11")
+        expect (identity ("org.mozilla.thunderbird", "140.4.0"), "cpe:2.3:a:mozilla:thunderbird:140.4.0")
+        expect (identity ("org.telegram.desktop", "6.2.4"), "cpe:2.3:a:telegram:telegram_desktop:6.2.4")
+        expect (identity ("com.tinyspeck.slackmacgap", "4.50.128"), "none")
+        expect (vigil::AppRecords::route (AppInventory::app ("/Applications/Zed.app", "dev.zed.Zed", "1.24.2")), "nvd")
+        expect (vigil::AppRecords::route (AppInventory::app ("/Applications/Slack.app", "com.tinyspeck.slackmacgap", "4.50.128")), "unlisted"))

@@ -1,0 +1,96 @@
+// Implements [UI-TESTING] and [SECURITY-VERIFICATION]: shared fixtures for
+// the suites: review advice, flagged records and sections, a seeded Startup
+// area, open sockets as `lsof` prints them, and readers of drawn columns.
+namespace vigiltests
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import vigil::Advise
+import vigil::Codec
+import vigil::Flow
+
+// [SECURITY-ATTENTION-ADVICE]: every review rule says why it matters, what to do and where to read more.
+(** Reads the advice a review rule gives. *)
+module Advised
+    https advice = length advice.guides > 0 && Lists::all (advice.guides, \guide => contains guide.guideAddress "https://" && guide.guideTitle != "")
+
+    (** True when advice says why the rule matters and what to do, and every guide is a titled `https` page. *)
+    export complete advice = advice.risk != "" && advice.remedy != "" && https advice
+
+    (** What advice tells the person to do about `rule`. *)
+    export remedy (rule, name) = (Advise::about (rule, name)).remedy
+
+    (** Why advice says `rule` matters. *)
+    export risk (rule, name) = (Advise::about (rule, name)).risk
+
+    (** Authoritative source `index` for a rule, independent of its compact UI guide link. *)
+    export source (rule, index) = match listGet (Advise::about (rule, "")).guides index
+        Success guide => guide.guideAddress
+        Error _ => ""
+
+(** Fixture records and sections for attention tests. *)
+module Flags
+    (** A fixture record `id` under `rule`. *)
+    export record (id, rule) = vigil::Evidence(evidenceId = id, heading = id, summary = "", path = "/${id}", source = "fixture", observed = 10, facts = [], rule = rule)
+
+    (** A fixture section of `area` with `coverage` and `records`. *)
+    export section (area, coverage, records) = vigil::Section(area = area, coverage = coverage, reason = "fixture limits", records = records, collected = 10)
+
+    (** The state of a coverage gap, or an empty string when there is none. *)
+    export gapOf found = match found
+        Success gap => gap.gapState
+        Error _ => ""
+
+    (** The flagged records' evidence ids, joined by commas. *)
+    export ids found = join (mapList (found, \flag => flag.flagged.evidenceId)) ","
+
+(** A Mac launch whose Startup area holds one hidden launch item; every other area is uncollected. *)
+module Seeded
+    (** The fixture's host-held slices: the Startup section holds the hidden launch item, and nothing else is held. *)
+    export held key = match key == Flow::section "startup"
+        true => Codec::sectionText (Flags::section (vigil::Startup, vigil::Partial, [Flags::record ("agent", vigil::HiddenStartup)]))
+        false => ""
+
+    (** The fixture's first envelope on the Mac. *)
+    export started () = Drive::open (Drive::launch ("macos", 0, "[]"), \key => held key)
+
+    (** The envelope after delivering `event` to the fixture. *)
+    export post (envelope, event) = Drive::deliver (envelope, event, \key => held key)
+
+    (** Choose the actual rendered warning list, whose event changes with coverage controls. *)
+    export pick (envelope, key) =
+        pane = Doc::field (Drive::at (envelope, "attention", [2]), "pane")
+        event = Doc::number (Shown::part (pane, 1), "event")
+        post (envelope, Drive::chose ("attention", Drive::revision (envelope, "attention"), event, key))
+
+    (** Open the selected warning through its rendered inspector action. *)
+    export openRecord envelope =
+        inspector = Doc::field (Drive::at (envelope, "attention", [2]), "aside")
+        event = Doc::number (Shown::part (inspector, 4), "event")
+        post (envelope, Drive::tap ("attention", Drive::revision (envelope, "attention"), event))
+
+(** Two open sockets as `lsof -nP -i -FpcfnPtT` prints them, and the run that produced them. *)
+module Socketed
+    (** The fixture's `lsof` output. *)
+    export output () = "p123\ncSafari\nf12\ntIPv4\nPTCP\nn10.0.0.2:50000->17.0.0.1:443\nTST=ESTABLISHED\np456\ncnode\nf3\ntIPv6\nPTCP\nn[::1]:8080\nTST=LISTEN\n"
+
+    (** A successful run's completion, whose output is held under `work/run`. *)
+    export ran () = "{\"status\":0,\"stderr\":\"\"}"
+
+    (** The fixture's host-held slices: the `lsof` output under `work/run`, then the seeded slices. *)
+    export held key = Pick::either (key == "work/run", output (), Seeded::held key)
+
+    (** The network section as this update leaves it. *)
+    export section writes = Flow::collected (writes, vigil::Network)
+
+(** Reads a drawn column: its children's kinds, and the text of one child. *)
+module Shown
+    (** Child `index` of a drawn column, or `JsonNull`. *)
+    export part (node, index) = listGet (Doc::items (Doc::field (node, "children"))) index ?: JsonNull
+
+    (** The kinds of a drawn column's children, joined by commas. *)
+    export kinds node = join (mapList (Doc::items (Doc::field (node, "children")), \child => Doc::text (child, "kind"))) ","
+
+    (** The text of child `index` of a drawn column. *)
+    export text (node, index) = Doc::text (part (node, index), "text")

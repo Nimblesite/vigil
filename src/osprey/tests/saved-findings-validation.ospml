@@ -1,0 +1,109 @@
+// [SECURITY-EVIDENCE-STORED-FINDINGS] Corrupt storage cannot masquerade as an empty queue.
+namespace vigiltests
+
+import ui::Doc
+import ui::Requests
+import vigil::Codec
+import vigil::Findings
+import vigil::Regions
+
+module SavedFindingsValidationLit
+    export kCouldNotLoad = "Saved evidence could not be loaded"
+    export kSavedFindings = "saved/findings"
+
+(** Drive saved-file completions and real navigation before any current scan completes. *)
+module SavedFindingsValidation
+    opened text = Snap::openWith (Drive::launch ("macos", 0, "[]"), [Requests::write (SavedFindingsValidationLit::kSavedFindings, text)], Regions::render)
+
+    loaded text =
+        first = opened text
+        expect (Snap::tickets first, TestLit::kLoadFindings)
+        expect (Doc::text (Snap::request first, "name"), "findings.json")
+        expect (Doc::number (Snap::request first, "limit"), 8000000)
+        done = Snap::step (first, Drive::completed (TestLit::kLoadFindings, TestLit::kFoundTrue))
+        expect (Snap::tickets done, TestLit::kLoadBaselines)
+        done
+
+    rejected text =
+        done = loaded text
+        expect (contains (Snap::alerts done) SavedFindingsValidationLit::kCouldNotLoad, true)
+        expect (length (Snap::findings done), 0)
+        expect (Snap::held (done, SavedFindingsValidationLit::kSavedFindings), text)
+        navigated (scanning done)
+
+    scanning done =
+        baselines = Snap::step (done, Drive::completed (TestLit::kLoadBaselines, TestLit::kFoundFalse))
+        expect (Snap::tickets baselines, TestLit::kLoadHistory)
+        history = Snap::step (baselines, Drive::completed (TestLit::kLoadHistory, "{\"names\":[]}"))
+        expect (Snap::tickets history, "load:latest")
+        scanning = Snap::step (history, Drive::completed ("load:latest", TestLit::kFoundFalse))
+        expect (Snap::busy scanning, true)
+        expect (contains (Snap::alerts scanning) SavedFindingsValidationLit::kCouldNotLoad, true)
+        scanning
+
+    navigated session =
+        review = Snap::chose (session, "sidebar", 0, "review")
+        expect (Doc::text (Doc::field (Snap::store review, "route"), "tab"), "review")
+        expect (length (Snap::findings review), 0)
+        expect (contains (Snap::alerts review) SavedFindingsValidationLit::kCouldNotLoad, true)
+        overview = Snap::chose (review, "sidebar", 0, "attention")
+        expect (Doc::text (Doc::field (Snap::store overview, "route"), "tab"), "attention")
+        expect (Snap::busy overview, true)
+        expect (Snap::held (overview, TestLit::kOutFindings), "")
+
+    positive () =
+        finding = Findings::create (vigil::Startup, Flags::record ("retained-warning", vigil::HiddenStartup), 1700000000)
+        done = loaded (Doc::write (Codec::findings [finding]))
+        expect (Snap::alerts done, "")
+        expect (length (Snap::findings done), 1)
+        review = Snap::chose (done, "sidebar", 0, "review")
+        expect (Doc::text (Doc::field (Snap::store review, "route"), "tab"), "review")
+        expect (contains (Doc::write (JsonArray (Snap::findings review))) "retained-warning", true)
+        expect (Snap::held (review, TestLit::kOutFindings), "")
+
+    (** Invalid bytes, a non-array, a missing record and a fabricated recent record all require visible failure. *)
+    export run () =
+        forEachList ["not JSON", "{}", "[{}]", "[{\"lastSeen\":1700000000}]"] rejected
+        positive ()
+
+    (** A hostile oversized success cannot bypass the read limit; exactly 8 MB remains valid. *)
+    export boundaries () =
+        oversized = padStart "[]" 8000001 " " ?: ""
+        expect (byteLength oversized, 8000001)
+        rejected oversized
+        boundary = padStart "[]" 8000000 " " ?: ""
+        expect (byteLength boundary, 8000000)
+        done = loaded boundary
+        expect (Snap::alerts done, "")
+        expect (length (Snap::findings done), 0)
+        expect (Snap::held (done, SavedFindingsValidationLit::kSavedFindings) == boundary, true)
+        review = Snap::chose (done, "sidebar", 0, "review")
+        expect (Doc::text (Doc::field (Snap::store review, "route"), "tab"), "review")
+        expect (length (Snap::findings review), 0)
+        overview = Snap::chose (review, "sidebar", 0, "attention")
+        expect (Snap::alerts overview, "")
+        expect (Snap::held (overview, TestLit::kOutFindings), "")
+
+    (** [SECURITY-EVIDENCE-STORED-FINDINGS-RECOVERY] A failed store capability names the affected file and the concrete recovery action. *)
+    export unreadable () =
+        first = opened ""
+        expect (Snap::tickets first, TestLit::kLoadFindings)
+        failed = Snap::step (first, Drive::failed (TestLit::kLoadFindings, "Synthetic read permission denied"))
+        expect (Snap::tickets failed, TestLit::kLoadBaselines)
+        expect (length (Snap::findings failed), 0)
+        dialog = Snap::rendered (failed, "alert")
+        expect (Doc::flag (dialog, "visible"), true)
+        message = Doc::text (dialog, "message")
+        expect (contains message "Reopen Vigil to retry", true)
+        expect (contains message "findings.json", true)
+        expect (contains message "A new scan cannot restore", true)
+        navigated (scanning failed)
+
+savedFindingsValidationSuite () =
+    test ("corrupt saved findings report a visible load failure and cannot fabricate or silently erase the review queue", \() => SavedFindingsValidation::run ())
+
+savedFindingsBoundarySuite () =
+    test ("saved history refuses oversized data but accepts exactly 8 MB without a false warning", \() => SavedFindingsValidation::boundaries ())
+
+savedFindingsReadRecoverySuite () =
+    test ("a failed saved-history read displays the affected file and concrete recovery instructions", \() => SavedFindingsValidation::unreadable ())

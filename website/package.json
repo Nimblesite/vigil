@@ -1,0 +1,13 @@
+{
+  "name": "vigil-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "eleventy",
+    "dev": "eleventy --serve",
+    "check": "npm run build && python3 ../scripts/website-check.py"
+  },
+  "devDependencies": {
+    "@11ty/eleventy": "3.1.7"
+  }
+}

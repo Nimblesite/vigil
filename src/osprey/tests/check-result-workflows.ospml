@@ -1,0 +1,69 @@
+// [SECURITY-CHECK-PROVENANCE] [SECURITY-PROTECTION-UNKNOWN]: inspect actual outcomes.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Areas
+import vigil::Facts
+import vigil::Rules
+
+(** Navigate through real controls and assert the selected check's evidence. *)
+module CheckResultWorkflow
+    (** Select a collected record and expand its actual disclosure without new I/O. *)
+    export inspect (session, area, index, expected) =
+        record = Snap::record (session, area, index)
+        navigated = Snap::chose (session, "sidebar", 0, Areas::key area)
+        expect (Doc::text (Snap::slice (navigated, "focus"), "area"), Areas::key area)
+        rows = Snap::rendered (navigated, "inventory")
+        expect (Doc::text (rows, "kind"), "rows")
+        picked = Snap::chose (navigated, "inventory", Doc::number (rows, "event"), record.evidenceId)
+        expect (Doc::text (Snap::slice (picked, "focus"), "picked"), record.evidenceId)
+        opened = CheckProof::open (picked, "detail", Snap::step)
+        detail = Doc::write (Snap::rendered (opened, "detail"))
+        expect (contains detail expected, true)
+        expect (contains detail record.source, true)
+        expect (contains detail "Evidence observed", true)
+        expect (contains detail "Vulnerability scan passed", false)
+        opened
+
+    // [DESIGN-EVIDENCE]: Reveal in Finder shows the file the record describes; a startup item is its launch definition, never the program it names.
+    (** Tap Reveal in Finder on the open record and assert the host is asked to show its definition. *)
+    export revealed (session, area, index) =
+        record = Snap::record (session, area, index)
+        definition = Facts::get (record.facts, "definition")
+        expect (definition != "" && definition != record.path, true)
+        asked = Snap::tapped (session, "detail", Snap::eventOf (session, "detail", "label", "Reveal in Finder"))
+        expect (Snap::tickets asked, "reveal")
+        expect (Doc::text (Snap::request asked, "kind"), "reveal")
+        expect (Doc::text (Snap::request asked, "path"), definition)
+        expect (Snap::busy asked, false)
+        asked
+
+    (** Complete all genuine collection requests with mixed protection results. *)
+    export protections () =
+        waiting = Mac::files (Mac::startup (Mac::processes (Mac::apps (Snap::launched ())), "/Users/test/.hidden/agent"))
+        disabled = Snap::ran (waiting, "sip", 0, "System Integrity Protection status: disabled.", "")
+        enabled = Snap::ran (disabled, "ssv", 0, "Authenticated Root status: enabled.", "")
+        unknown = Snap::ran (enabled, "gatekeeper", 0, "Unrecognized synthetic status", "")
+        Mac::network (Mac::packages unknown)
+
+(** Implemented check results remain inspectable, with benign controls and unknown recovery. *)
+checkResultWorkflowsSuite () =
+    test ("protection drill-down distinguishes disabled enabled and unknown command evidence", \() =>
+        done = CheckResultWorkflow::protections ()
+        expect (Snap::summary (done, vigil::Protection), "partial:3")
+        disabled = CheckResultWorkflow::inspect (done, vigil::Protection, 0, "Setting reported disabled")
+        expect (Rules::key (Snap::record (disabled, vigil::Protection, 0)).rule, "protection-disabled")
+        enabled = CheckResultWorkflow::inspect (disabled, vigil::Protection, 1, "Setting reported enabled")
+        expect (Rules::key (Snap::record (enabled, vigil::Protection, 1)).rule, "information")
+        unknown = CheckResultWorkflow::inspect (enabled, vigil::Protection, 2, "Unknown; check incomplete")
+        expect (Facts::get ((Snap::record (unknown, vigil::Protection, 2)).facts, "disabled"), "")
+        expect (contains (Snap::reason (unknown, vigil::Protection)) "Earlier warnings remain unresolved", true)
+        expect (Rules::reviewable (Snap::record (unknown, vigil::Protection, 0)).rule, true))
+    test ("startup drill-down retains a hidden-path warning beside a benign definition", \() =>
+        done = Mac::snapshot (Snap::launched (), "/Users/test/.hidden/agent")
+        flagged = CheckResultWorkflow::inspect (done, vigil::Startup, 0, "Hidden startup path detected")
+        expect (Rules::key (Snap::record (flagged, vigil::Startup, 0)).rule, "hidden-startup")
+        benign = CheckResultWorkflow::inspect (flagged, vigil::Startup, 1, "No hidden path in this definition")
+        expect (Rules::key (Snap::record (benign, vigil::Startup, 1)).rule, "information")
+        expect (contains (Doc::write (Snap::rendered (benign, "detail"))) "definition does not prove execution", true)
+        CheckResultWorkflow::revealed (benign, vigil::Startup, 1))

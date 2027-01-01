@@ -1,0 +1,33 @@
+// Implements [UI-HOST] and [DESIGN-FOUNDATIONS]: the Mac's navigation
+// column, as in the design studio: the brand, the overview, every evidence
+// area and each workflow page in one sidebar. An area with warnings carries
+// an orange count; its absence is not a clean bill ([SECURITY-ATTENTION]).
+namespace vigil
+
+import ui::Pick
+import ui::Ui
+
+(** The Mac sidebar and the page keys a route can name. *)
+module Sidebar
+    (** Every page key a route can name; an area's page is `investigation`. *)
+    export pages () = ["attention", "investigation", "review", "history", "integrity", "assistant"]
+
+    counted (text, symbol, warned) = Ui::row (listConcat [Ui::label (text, symbol), ui::Spacer] (Shared::when (warned > 0, Ui::badge ("${warned}", "exclamationmark.triangle.fill", ui::Caution))))
+
+    areaRow (found, area) = Ui::entry (Areas::key area, "", "Evidence", counted (Areas::title area, Areas::symbol area, Attention::count (found, area)))
+
+    tool (key, text, symbol) = Ui::entry (key, "", "Workflow", Ui::label (text, symbol))
+
+    tools () = [tool ("review", "Review queue", "checklist"), tool ("history", "Snapshot history", "clock"), tool ("integrity", "File integrity", "doc.badge.gearshape"), tool ("assistant", "Optional assistant", "bubble.left.and.bubble.right")]
+
+    (** The row for where the person is: the evidence area on the investigation page, otherwise the page. *)
+    export selection (route, focus) = Pick::either (route.tab == "investigation", Areas::key focus.focusArea, route.tab)
+
+    (** The Mac sidebar: the overview, each evidence area with its warning count, and each workflow page. *)
+    export view : Unit -> ui::Node<Action>
+    view () =
+        found = AttentionPage::current ()
+        overview = Ui::item ("attention", counted ("Overview", "square.grid.2x2", Attention::warnings found))
+        entries = listPrepend (listConcat (mapList (Availability::areas (), \area => areaRow (found, area))) (tools ())) overview
+        footer = Ui::column [Ui::label ("Local investigation", "internaldrive"), Ui::caption "Read-only snapshots · AI off"]
+        Ui::screen ("", "", [], [Shared::brand (), Ui::rows (entries, selection (Watch::route (), Watch::focus ()), Acts::move Navigate), footer])

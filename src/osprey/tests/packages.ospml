@@ -1,0 +1,105 @@
+// [SECURITY-COVERAGE] [SECURITY-COVERAGE-NEXT]: receipt collection must
+// never imply that installed package versions were checked for vulnerabilities.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+import vigil::Rules
+
+module PackagesLit
+    export kChecksNotPerformed = "Vulnerability checks not performed"
+
+(** Packages exposes no inventory until an explicitly approved check returns evidence. *)
+packageSuite () =
+    test ("package checks require approval and hide receipt lists until checking finishes", \() =>
+        scanned = Mac::snapshot (Snap::launched (), "/usr/local/bin/good")
+        expect (Snap::summary (scanned, vigil::Packages), "available:4")
+        opened = PackageRun::opened scanned
+        page = Doc::write (Snap::rendered (opened, TestLit::kObservationComponent))
+        delivered = Doc::write (Snap::rendered (opened, TestLit::kInvestigation))
+        expect (contains page PackagesLit::kChecksNotPerformed, true)
+        expect (contains delivered PackagesLit::kChecksNotPerformed, false)
+        expect (contains page "Allow this package check", true)
+        expect (contains delivered "Allow this package check", false)
+        expect (contains (Doc::write (Snap::rendered (opened, "sidebar"))) "Packages", false)
+        expect (contains page "Refresh", true)
+        expect (contains page "No known matches does not establish safety", true)
+        expect (contains page PackagesLit::kChecksNotPerformed, true)
+        expect (contains page "OSV.dev", true)
+        expect (contains page "Only items to review", false)
+        expect (contains (Doc::write (Snap::rendered (opened, TestLit::kObservationInventory))) "jq", false)
+        expect (Snap::tickets opened, "")
+        approved = PackageRun::approved opened
+        asked = PackageRun::run approved
+        expect (contains (Snap::tickets asked) "package-check", true)
+        expect (Doc::text (Snap::request asked, "executable"), "/usr/bin/env")
+        expect (contains (Doc::write (Snap::request asked)) "HOMEBREW_NO_ANALYTICS=1", true)
+        expect (contains (Doc::write (Snap::request asked)) "--json", true))
+
+(** Package workflow fixtures through the real sidebar and check controls. *)
+module PackageRun
+    (** Open Packages from the sidebar; the component composition mirrors the production page. *)
+    export opened session = ObservationComponent::post (session, Drive::chose ("sidebar", Snap::revision (session, "sidebar"), 0, "packages"))
+
+    (** Deliver an explicit approval toggle through the application event dispatcher. *)
+    export approved session = ObservationComponent::post (session, Drive::turned (TestLit::kObservationComponent, Snap::revision (session, TestLit::kObservationComponent), ObservationComponent::control (session, 1), true))
+
+    (** Press the real check control after explicit per-run approval. *)
+    export run session = ObservationComponent::post (session, Drive::tap (TestLit::kObservationComponent, Snap::revision (session, TestLit::kObservationComponent), ObservationComponent::control (session, 2)))
+
+    (** Navigate to package checking, approve disclosure and press the check action. *)
+    export asked session = run (approved (opened session))
+
+    (** Complete the genuine outstanding command through the same component dispatcher. *)
+    export ran (session, status, report, stderr) = ObservationComponent::post (Snap::hold (session, "work/run", report), Drive::completed ("scan:${Snap::generation session}:package-check", "{\"status\":${status},\"stderr\":${Mac::quoted stderr}}"))
+
+    (** Deliver an exit-one vulnerability report after the requested check. *)
+    export checked (session, report) = finish (ran (asked session, 1, report, ""))
+
+    // Legacy aggregate cases explicitly finish the new stage with a source failure.
+    // This preserves their incomplete-coverage assertions without fabricating a vendor pass.
+    finish session = match contains (Snap::tickets session) "package-vendor-curl"
+        false => CveLegacy::finish session
+        true => CveLegacy::finish (ObservationComponent::post (session, Drive::failed ("scan:${Snap::generation session}:package-vendor-curl", "Synthetic vendor source failure")))
+
+    (** A synthetic exact-version positive report for CVE-2023-38545. *)
+    export affected () = "{\"findings\":[{\"formula\":\"curl\",\"version\":\"8.3.0\",\"vulnerabilities\":[{\"id\":\"CVE-2023-38545\",\"severity\":\"HIGH\",\"summary\":\"SOCKS5 heap overflow\",\"aliases\":[],\"fixed_versions\":[\"8.4.0\"]}],\"patched\":[]}],\"checked\":1,\"complete\":true,\"skipped_formulae\":[],\"outdated_without_sbom\":[],\"unscanned_formulae\":{}}"
+
+(** An affected curl version beside the fixed version, collected by the real scan. *)
+module PackageMatch
+    versions () = ["8.3.0", "8.4.0"]
+
+    (** Collect two curl kegs through the complete fixture snapshot workflow. *)
+    export scanned () = formula (Snap::launched (), "curl", versions ())
+
+    (** Collect a chosen synthetic core formula through the same real collection stages. *)
+    export formula (started, name, versions) =
+        ready = Mac::protection (Mac::files (Mac::startup (Mac::processes (Mac::apps started), "/usr/local/bin/good")))
+        root = "/opt/homebrew/Cellar/${name}"
+        cellar = Snap::listed (ready, "cellars", [Mac::folder ("/opt/homebrew/Cellar", [Mac::entry (name, root, true, false, false)]), Mac::missing "/usr/local/Cellar"])
+        kegs = Snap::listed (cellar, "kegs", [Mac::folder (root, mapList (versions, \version => Mac::entry (version, "${root}/${version}", true, false, false)))])
+        receipts = mapList (versions, \version => Mac::text ("${root}/${version}/INSTALL_RECEIPT.json", "{\"source\":{\"tap\":\"homebrew/core\"},\"installed_on_request\":true,\"poured_from_bottle\":true}"))
+        Mac::network (Snap::read (kegs, "receipts", "work/texts", receipts))
+
+(** [SECURITY-EVIDENCE] curl's advisory affects 7.69.0–8.3.0 and fixes this CVE in 8.4.0.
+    Source: https://curl.se/docs/CVE-2023-38545.html . A review lead does not prove exploitation. *)
+packageVulnerabilitySuite () =
+    test ("known affected curl gets a sourced warning and other installed kegs remain explicitly unchecked", \() =>
+        scanned = PackageMatch::scanned ()
+        checked = PackageRun::checked (scanned, PackageRun::affected ())
+        affected = Snap::record (checked, vigil::Packages, 0)
+        other = Snap::record (checked, vigil::Packages, 1)
+        expect (Facts::get (affected.facts, "version"), "8.3.0")
+        expect (Facts::get (other.facts, "version"), "8.4.0")
+        expect (Rules::reviewable affected.rule, true)
+        expect (contains (Facts::get (affected.facts, "rule.source")) "CVE-2023-38545", true)
+        // 8.4.0 fixes this CVE only; it is NOT a vulnerability-free benign control.
+        // https://curl.se/docs/CVE-2023-46218.html affects 8.4.0 too.
+        expect (Rules::reviewable other.rule, true)
+        expect (contains other.summary "not checked", true)
+        expect (contains (Facts::get (other.facts, "package.cves")) "CVE-2023-38545", false)
+        filtered = ObservationComponent::reviewOnly checked
+        expect (Doc::flag (Snap::slice (filtered, "query"), "reviewOnly"), true)
+        rows = Doc::items (Doc::field (Snap::rendered (filtered, TestLit::kObservationInventory), "rows"))
+        expect (length rows, 2)
+        expect (contains (Doc::write (JsonArray rows)) "8.3.0", true))

@@ -1,0 +1,31 @@
+// [SECURITY-COLLECTORS-NETWORK] [DELIVERY-RELEASE-TOOLCHAIN]: synthetic metadata only.
+namespace vigiltests
+
+import vigil::Facts
+import vigil::Sockets
+
+(** Exact synthetic fields, including the benign unverified-attribution control. *)
+module SocketRuntime
+    (** Assert each record's exact identity and observed metadata. *)
+    export record (records, index) = match listGet records index
+        Error _ => expect (false, true)
+        Success record =>
+            expect (Facts::get (record.facts, "pid"), listGet ["123", "456"] index ?: "")
+            expect (record.heading, listGet ["Safari", "node"] index ?: "")
+            expect (Facts::get (record.facts, "state"), listGet ["ESTABLISHED", "LISTEN"] index ?: "")
+            expect (Facts::get (record.facts, "protocol"), "TCP")
+            expect (Facts::get (record.facts, "attribution"), "unverified PID snapshot")
+            expect (record.observed, 20)
+
+(** Pins socket record formatting across process/descriptor changes under GC and ARC. *)
+socketRuntimeSuite () =
+    test ("socket records preserve exact fields across process transitions without crashing", \() =>
+        match Sockets::decode (Socketed::output (), 20)
+            Error _ => expect (false, true)
+            Success records =>
+                expect (length records, 2)
+                SocketRuntime::record (records, 0)
+                SocketRuntime::record (records, 1)
+        match Sockets::decode ("p123\ncSafari\nf12\n", 20)
+            Success _ => expect (false, true)
+            Error problem => expect (contains problem "Incomplete socket metadata", true))

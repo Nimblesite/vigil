@@ -1,0 +1,60 @@
+// [SECURITY-ADVISORIES-KEV-IDENTITY]: real publisher and NVD workflows retain positive discoveries.
+namespace vigiltests
+
+import vigil::Facts
+import vigil::Findings
+import vigil::Rules
+import vigil::Codec
+
+(** Actual owned capability completions supply every authentication and query receipt. *)
+module KevAuthenticated
+    (** Complete actual approval, publisher authentication and the supplied NVD response. *)
+    export checked text =
+        authenticated = PublisherFixture::identity (PublisherFixture::afterSignature TestLit::kFixtureFirefoxApp, 0)
+        PublisherFixture::page (authenticated, text)
+
+    (** Download through the internal catalog controls while retaining the checked host slices. *)
+    export catalog session =
+        opened = Snap::openWith (Drive::launch ("macos", 0, "[\"--page\",\"advisories\"]"), session.snapHeld, ObservationComponent::render)
+        asked = ObservationComponent::toolbar (opened, "Download CISA catalog")
+        expect (Snap::tickets asked, "scan:1:kev")
+        text = Advisory::catalog (2, [Advisory::entry TestLit::kCve20260001, Advisory::entry "CVE-2026-9999"])
+        ObservationComponent::post (Snap::hold (asked, "work/http", text), Drive::completed ("scan:1:kev", TestLit::kStatus200))
+
+    (** Require a confirmed match with the actual installed subject and no resolution. *)
+    export positive session =
+        record = KevRun::entry (session, TestLit::kCve20260001)
+        expect (Facts::get (record.facts, TestLit::kApplicability), "matched")
+        expect (Rules::key record.rule, "known-exploited")
+        expect (contains (Facts::get (record.facts, TestLit::kCheckKevInstalled)) "1.2.3 (Apps · NIST NVD)", true)
+        expect (Findings::resolves (vigil::KnownExploited, record), false)
+
+    (** Reopen a stale or failed snapshot and require an unassessed current correlation. *)
+    export stale (checked, coverage) =
+        section = Snap::section (checked, vigil::Apps) ?: vigil::Flow::failed (vigil::Apps, "Missing fixture", 0)
+        held = Snap::hold (checked, "section/apps", Codec::sectionText (section(coverage = coverage)))
+        done = catalog held
+        record = KevRun::entry (done, TestLit::kCve20260001)
+        KevRun::unassessed record
+
+kevAuthenticatedSuite () =
+    test ("actual publisher authentication and NVD response preserve an installed KEV match", \() =>
+        checked = KevAuthenticated::checked (NvdRun::page [NvdRun::cve (TestLit::kCve20260001, "")])
+        expect (Snap::busy checked, false)
+        KevAuthenticated::positive (KevAuthenticated::catalog checked))
+    test ("a later page failure preserves authenticated discoveries without clearing unmatched KEV warnings", \() =>
+        pending = KevAuthenticated::checked (NvdPage::page (0, 1, 2, [NvdRun::cve (TestLit::kCve20260001, "")]))
+        expect (Snap::tickets pending, "scan:1:check-pace")
+        failed = ObservationComponent::post (pending, Drive::failed ("scan:1:check-pace", "Synthetic cancelled wait"))
+        expect (Snap::busy failed, false)
+        expect (Snap::summary (failed, vigil::Apps), "partial:2")
+        done = KevAuthenticated::catalog failed
+        KevAuthenticated::positive done
+        record = KevRun::entry (done, "CVE-2026-9999")
+        expect (Facts::get (record.facts, TestLit::kApplicability), "not assessed")
+        expect (Findings::resolves (vigil::KnownExploited, record), false))
+
+kevStaleSuite () =
+    test ("stale or failed app snapshots cannot become current installed KEV matches", \() =>
+        checked = KevAuthenticated::checked (NvdRun::page [NvdRun::cve (TestLit::kCve20260001, "")])
+        forEachList [vigil::Stale, vigil::Failed] (\coverage => KevAuthenticated::stale (checked, coverage)))

@@ -1,0 +1,85 @@
+// [SECURITY-PACKAGES-SOURCES-VENDOR]: independent curl advisory discovery.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** curl's own OSV-format feed; exact enumerated versions, no guessed ranges.
+    https://curl.se/docs/security.html documents this full vendor feed. *)
+module VendorCurl
+    (** Static authoritative endpoint; installed metadata is not encoded in it. *)
+    export feed = "https://curl.se/docs/vuln.json"
+
+    (** The response contract has an 8 MB result limit and a 30-second deadline. *)
+    export request () = ui::Http(method = "GET", url = feed, headers = [], body = "", responseLimit = 8000000, deadline = 30000, responseSlice = "work/vendor-curl")
+
+    (** Only the explicit core formula identity selects this vendor adapter. *)
+    export candidate record = record.heading == "curl" && Facts::get (record.facts, "tap") == "homebrew/core"
+
+    numeric text = match parseInt text
+        Error _ => false
+        Success value => value >= 0 && toString value == text
+
+    version text =
+        parts = split text "." ?: []
+        byteLength text <= 32 && length parts >= 2 && length parts <= 3 && Lists::all (parts, numeric)
+
+    versions item = Shapes::array (item, "versions") && length (Doc::texts (item, "versions")) > 0 && Lists::all (Doc::items (Doc::field (item, "versions")), \value => Shapes::kind value == "string" && version (jsonText value ?: ""))
+
+    alias doc = listGet (Doc::texts (doc, "aliases")) 0 ?: ""
+
+    digits text = byteLength text > 0 && byteLength text <= 16 && Lists::all (range (0, byteLength text) |> toList, \index => contains "0123456789" (substring text index (satAdd index 1) ?: "?"))
+
+    (** A well-formed CVE identifier: `CVE-`, a four-digit year and at least four digits. *)
+    export cve text =
+        parts = split text "-" ?: []
+        length parts == 3 && (listGet parts 0 ?: "") == "CVE" && byteLength (listGet parts 1 ?: "") == 4 && numeric (listGet parts 1 ?: "") && byteLength (listGet parts 2 ?: "") >= 4 && digits (listGet parts 2 ?: "")
+
+    identity doc =
+        metadata = Doc::field (doc, "database_specific")
+        Shapes::array (doc, "aliases") && length (Doc::items (Doc::field (doc, "aliases"))) == 1 && cve (alias doc) && Doc::text (doc, "id") == "CURL-${alias doc}" && Doc::text (metadata, "package") == "curl" && Doc::text (metadata, "www") == "https://curl.se/docs/${alias doc}.html"
+
+    metadata doc = Shapes::texts (doc, ["id", "summary", "published", "modified"]) && Lists::all (["summary", "published", "modified"], \key => trim (Doc::text (doc, key)) != "")
+
+    advisory doc = metadata doc && Doc::text (doc, "schema_version") == "1.5.0" && identity doc && Shapes::array (doc, "affected") && length (Doc::items (Doc::field (doc, "affected"))) > 0 && Lists::all (Doc::items (Doc::field (doc, "affected")), versions) && (Shapes::kind (Doc::field (doc, "withdrawn")) == "null" || Shapes::text (doc, "withdrawn"))
+
+    valid doc = Shapes::kind doc == "array" && length (Doc::items doc) > 0 && length (Doc::items doc) <= 4096 && Lists::all (Doc::items doc, advisory) && Lists::distinct (mapList (Doc::items doc, \item => Doc::text (item, "id")))
+
+    (** Reject an entire malformed/truncated feed instead of accepting a partial no-match. *)
+    export read text = match byteLength text <= 8000000
+        false => Error(message = "curl vendor feed exceeds 8 MB")
+        true => match jsonDecode text
+            Error _ => Error(message = "curl vendor feed is not valid JSON")
+            Success doc => Pick::either (valid doc, Success(value = Doc::items doc), Error(message = "curl vendor feed has unsupported or incomplete advisory evidence"))
+
+    active doc = Shapes::kind (Doc::field (doc, "withdrawn")) == "null"
+
+    matches (doc, installed) = active doc && Lists::any (Doc::items (Doc::field (doc, "affected")), \item => Lists::any (Doc::texts (item, "versions"), \listed => listed == installed))
+
+    previous record = match Facts::get (record.facts, "vendor.cves") == ""
+        true => record.facts
+        false => Facts::set (Facts::set (Facts::set (record.facts, "vendor.previous.cves", Facts::get (record.facts, "vendor.cves")), "vendor.previous.revisions", Facts::get (record.facts, "vendor.revisions")), "vendor.previous.retrieved", Facts::get (record.facts, "vendor.retrieved"))
+
+    received (record, now) = Facts::set (Facts::set (Facts::set (previous record, "vendor.feed", feed), "vendor.retrieved", toString now), "vendor.problem", "")
+
+    matchedFacts (record, found, now) =
+        facts = Facts::set (Facts::set (received (record, now), "vendor.cves", join (mapList (found, alias)) ", "), "vendor.references", join (mapList (found, \item => Doc::text (Doc::field (item, "database_specific"), "www"))) ", ")
+        Facts::set (facts, "vendor.revisions", join (mapList (found, \item => "${Doc::text (item, "id")} modified ${Doc::text (item, "modified")}")) "; ")
+
+    checked (record, items, now) =
+        found = filterList (items, \item => matches (item, Facts::get (record.facts, "version")))
+        outcome = Pick::either (version (Facts::get (record.facts, "version")), Pick::either (length found > 0, "upstream-version-match", "no-upstream-version-match"), "unmapped-build")
+        facts = Facts::set (matchedFacts (record, found, now), "vendor.check", outcome)
+        detail = Pick::either (length found > 0, "Vendor lists this upstream version in ${Facts::get (facts, "vendor.cves")}; downstream patches and build conditions require verification.", "Vendor feed read; downstream build applicability is not established.")
+        record(summary = "${record.summary} ${detail}", facts = facts)
+
+    (** Discovery adds review evidence; it never clears a warning or proves a patched build. *)
+    export apply (section, items, now) = section(coverage = Partial, records = mapList (section.records, \record => Pick::either (candidate record, checked (record, items, now), record)))
+
+    problem (record, reason, now) =
+        facts = Facts::set (Facts::set (Facts::set (Facts::set (previous record, "vendor.feed", feed), "vendor.attempted", toString now), "vendor.check", "failed"), "vendor.problem", reason)
+        record(facts = facts, summary = "${record.summary} Vendor check failed: ${reason}. Retry the approved check after correcting the named source problem; earlier warnings remain unresolved.")
+
+    (** Preserve existing advisory evidence on every transport or feed failure. *)
+    export failed (section, reason, now) = section(coverage = Partial, records = mapList (section.records, \record => Pick::either (candidate record, problem (record, reason, now), record)))

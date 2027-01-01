@@ -1,0 +1,40 @@
+// [SECURITY-PACKAGES-SOURCES-GITHUB] [SECURITY-CHECK-PROVENANCE]: disclose executed checks.
+namespace vigil
+
+import ui::Lists
+import ui::Pick
+import ui::Ui
+
+(** Compact inspector rows inside the existing checks-performed disclosure. *)
+module GithubDetails
+    value (record, name) = CheckDetails::factValue (record, "github.${name}")
+
+    result record = match GithubData::value (record, "result")
+        "upstream-version-match" => "Upstream version lead; downstream build applicability requires verification"
+        "no-upstream-version-match" => "No upstream version match in the retrieved feed; this does not establish safety"
+        "unmapped-build" => "Receipt, repository or version range remains unassessed"
+        "failed" => "Source check incomplete; recorded leads and warnings remain unresolved"
+        _ => "Source request pending; no completed assessment"
+
+    stamp (record, name) = Time::show (parseInt (GithubData::value (record, name)) ?: 0, 0)
+
+    leadRows record = CheckDetails::factPairs (record, [
+        Facts::fact ("Upstream advisory leads", "github.advisories"), Facts::fact ("Reported CVE aliases", "github.cves"),
+        Facts::fact ("Withdrawn advisories", "github.withdrawn"), Facts::fact ("Advisory revisions", "github.revisions"),
+        Facts::fact ("Unresolved range/repository entries", "github.unresolved"), Facts::fact ("Previous observations", "github.previous.advisories"),
+        Facts::fact ("GitHub source error/recovery", "github.problem"),
+    ])
+
+    (** A row exists only when a real approved pipeline recorded this source profile. *)
+    export view record = Shared::when (GithubData::value (record, "feed") != "", Ui::column (Lists::flatten [
+        [
+            Ui::pair ("Independent source", "GitHub Security Advisories · reviewed npm/Yarn profile"),
+            Ui::pair ("GitHub result", result record), Ui::pair ("GitHub source query", value (record, "query")),
+            Ui::pair (Pick::either (GithubData::value (record, "query") != "", "Queried receipt version", "Local receipt version"), value (record, "version")),
+            Ui::pair ("Validated page retrieved", stamp (record, "retrieved")),
+            Ui::pair ("Query pages completed", value (record, "pages")),
+            Ui::pair ("Pagination completed", Pick::either (GithubData::value (record, "complete") == "true", "Query pages retrieved; installed-build verification remains separate", "Incomplete; no source-completion verdict")),
+        ],
+        leadRows record,
+        [Ui::caption "GitHub's reviewed package/repository and upstream numeric ranges are checked locally. This does not verify Homebrew patches or local build identity and cannot clear another source's warning."],
+    ]))

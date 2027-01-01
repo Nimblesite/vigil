@@ -1,0 +1,39 @@
+// [UI-EFFECTS-NATIVE-DISPATCH]: synthetic inputs for the actual application ABI.
+namespace nativeproof
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import vigil::Codec
+import vigil::Initial
+import vigil::Parse
+import vigil::Protections
+import vigil::Slices
+
+(** Each synthetic command output is a positively recognized enabled status. *)
+reported name = Pick::either (name == Protections::integrity, "System Integrity Protection status: enabled.", Pick::either (name == Protections::sealed, "Authenticated Root status: enabled.", "assessments enabled"))
+
+(** Three previously observed enabled settings, with no device data. *)
+records () = mapList ([Protections::integrity, Protections::sealed, Protections::gatekeeper], \name => Parse::protection (name, "/fixture/tool", reported name, 10))
+
+(** The opaque state of a scan awaiting its final protection completion. *)
+pendingState issues =
+    context = ui::Context(now = 20, offset = 0, platform = "macos", home = "/fixture", arguments = [], hostDark = false)
+    store = Initial::store context
+    scan = store.scan
+    activity = store.activity
+    waiting = store(scan = scan(generation = 1, inflight = "scan:1:gatekeeper", partial = Lists::slice (records (), 0, 2), issues = issues), activity = activity(busy = true))
+    Doc::write (JsonObject [JsonMember "context" (Doc::parse "{\"now\":20,\"offset\":0,\"platform\":\"macos\",\"home\":\"/fixture\",\"arguments\":[]}"), JsonMember "store" (Slices::save waiting), JsonMember "frames" (JsonArray [])])
+
+(** The complete previous protection observation and new raw command output. *)
+held () =
+    section = vigil::Section(area = vigil::Protection, coverage = vigil::Available, reason = "Synthetic prior settings", records = records (), collected = 10)
+    JsonArray [JsonObject [Doc::str ("key", "previous/protection"), Doc::str ("text", Codec::sectionText section)], JsonObject [Doc::str ("key", "work/run"), Doc::str ("text", "assessments enabled")]]
+
+(** One native dispatch input and its expected collection outcome. *)
+fixture (issues, outcome) = JsonObject [Doc::str ("expected", outcome), Doc::str ("state", pendingState issues), Doc::str ("event", "{\"kind\":\"completed\",\"ticket\":\"scan:1:gatekeeper\",\"ok\":true,\"result\":{\"status\":0,\"stderr\":\"\"},\"now\":20}"), JsonMember "slices" (held ())]
+
+(** Generate complete and partial observations without device data. *)
+run () = print (Doc::write (JsonArray [fixture ([], "available"), fixture (["Synthetic prior command failure"], "partial")]))
+
+_ = run ()

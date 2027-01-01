@@ -1,0 +1,15 @@
+// [UI-BOUNDARY] [DELIVERY-RELEASE-TOOLCHAIN]: exported inputs outlive the synchronous host borrow.
+// Minimal Osprey #318 regression; application state remains in src/osprey/, not this ABI oracle.
+mut held = ""
+effect Keep { save: fn(string) -> Unit }
+/// Retain the input across exported calls.
+fn remember(text) = {
+    handle Keep { save value => { held = value } }
+    perform Keep.save(text)
+}
+/// Read the exact retained bytes.
+fn remembered() = held
+/// Return the input without another transformation copying it.
+fn identity(text: string) = text
+/// A copying transformation is the benign control.
+fn copied(text) = toUpperCase(text)

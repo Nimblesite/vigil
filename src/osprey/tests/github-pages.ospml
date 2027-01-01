@@ -1,0 +1,179 @@
+// [SECURITY-PACKAGES-SOURCES-GITHUB] [SECURITY-CHECK-PROVENANCE]: real dispatch, synthetic source data.
+namespace vigiltests
+
+import ui::Doc
+import ui::Pick
+import vigil::Facts
+import vigil::Rules
+
+module GithubPagesLit
+    export kStatus200EmptyHeaders = "{\"status\":200,\"headers\":[]}"
+    export kGhsaMpwjFcr6 = "GHSA-mpwj-fcr6-x34c"
+    export kGithubAdvisories = "github.advisories"
+    export kGithubComplete = "github.complete"
+    export kGithubPages = "github.pages"
+    export kGithubProblem = "github.problem"
+    export kGithubResult = "github.result"
+    export kPackageGithub = "package-github"
+
+(** GitHub-format synthetic responses; none describes an installed device or contacts a service. *)
+module GithubPagesRun
+    (** A reviewed Yarn record, with explicit nullable withdrawal/CVE metadata. *)
+    export entry withdrawn = JsonObject [
+        Doc::str ("ghsa_id", GithubPagesLit::kGhsaMpwjFcr6), Doc::str ("type", "reviewed"),
+        Doc::str ("url", "https://api.github.com/advisories/GHSA-mpwj-fcr6-x34c"), Doc::str ("html_url", "https://github.com/advisories/GHSA-mpwj-fcr6-x34c"),
+        Doc::str ("source_code_location", "https://github.com/yarnpkg/yarn"), JsonMember "cve_id" JsonNull,
+        Doc::str ("published_at", "2020-01-01T00:00:00Z"), Doc::str ("updated_at", "2022-01-01T00:00:00Z"), Doc::str ("github_reviewed_at", "2022-01-01T00:00:00Z"),
+        JsonMember "withdrawn_at" (Pick::either (withdrawn, JsonString "2022-02-01T00:00:00Z", JsonNull)),
+        JsonMember "identifiers" (JsonArray [JsonObject [Doc::str ("type", "GHSA"), Doc::str ("value", GithubPagesLit::kGhsaMpwjFcr6)]]),
+        JsonMember "vulnerabilities" (JsonArray [JsonObject [JsonMember "package" (JsonObject [Doc::str ("ecosystem", "npm"), Doc::str ("name", "yarn")]), Doc::str ("vulnerable_version_range", "< 1.22.13"), Doc::str ("first_patched_version", "1.22.13")]]),
+    ]
+
+    (** Complete the actual outstanding stage using its current generation. *)
+    export completed (session, body, receipt) = ObservationComponent::post (Snap::hold (session, "work/github", body), Drive::completed ("scan:${Snap::generation session}:package-github", receipt))
+
+    (** Select the actual observation and expand the framework-issued check disclosure. *)
+    export inspected session =
+        record = Snap::record (session, vigil::Packages, 0)
+        rows = Snap::rendered (session, TestLit::kObservationInventory)
+        picked = ObservationComponent::post (session, Drive::chose (TestLit::kObservationInventory, Snap::revision (session, TestLit::kObservationInventory), Doc::number (rows, "event"), record.evidenceId))
+        CheckProof::open (picked, "observation-detail", ObservationComponent::post)
+
+    (** Every source outcome keeps overall package/build coverage incomplete. *)
+    export limited session =
+        record = Snap::record (session, vigil::Packages, 0)
+        expect (Rules::key record.rule, "package-check-incomplete")
+        expect (vigil::Findings::resolves (vigil::PackageVulnerability, record), false)
+        expect (Snap::summary (session, vigil::Packages), "partial:1")
+        expect (contains (Doc::write (Snap::rendered (session, "sidebar"))) "Packages", false)
+
+    (** A complete page records provenance and upstream leads without claiming a vulnerable build. *)
+    export positive () =
+        done = completed (GithubSourceRun::started (), Doc::write (JsonArray [entry false]), GithubPagesLit::kStatus200EmptyHeaders)
+        record = Snap::record (done, vigil::Packages, 0)
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubResult), "upstream-version-match")
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubAdvisories), GithubPagesLit::kGhsaMpwjFcr6)
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubComplete), "true")
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubPages), "1")
+        expect (Snap::busy done, false)
+        limited done
+        shown = Doc::write (Snap::rendered (inspected done, "observation-detail"))
+        forEachList ["GitHub Security Advisories", "Queried receipt version", "1.22.12", GithubPagesLit::kGhsaMpwjFcr6, "downstream", "GitHub source query"] (\text => expect (contains shown text, true))
+
+    cursorReceipt () = receipt (200, "Link", "<${vigil::GithubHTTP::feed}&after=cursor-one>; rel=\"next\"")
+
+    firstPage () = completed (GithubSourceRun::started (), Doc::write (JsonArray [entry false]), cursorReceipt ())
+
+    (** A first-page positive survives a later real transport failure and retains its original retrieval time. *)
+    export interrupted () =
+        pending = firstPage ()
+        expect (Doc::text (Snap::request pending, "url"), "https://api.github.com/advisories?type=reviewed&ecosystem=npm&affects=yarn&per_page=100&after=cursor-one")
+        expect (Facts::get ((Snap::record (pending, vigil::Packages, 0)).facts, GithubPagesLit::kGithubComplete), "false")
+        failed = ObservationComponent::post (pending, Drive::failedAt ("scan:${Snap::generation pending}:package-github", "Synthetic GitHub network loss", 1700000600))
+        record = Snap::record (failed, vigil::Packages, 0)
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubResult), "failed")
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubAdvisories), GithubPagesLit::kGhsaMpwjFcr6)
+        expect (Facts::get (record.facts, "github.retrieved"), "1700000006")
+        expect (contains (Facts::get (record.facts, GithubPagesLit::kGithubProblem)) "approve a new complete package check", true)
+        expect (Snap::busy failed, false)
+        limited failed
+
+    (** Empty/withdrawn records are not a build clearance; malformed bodies and legacy headers fail visibly. *)
+    export boundaries () =
+        forEachList ["[]", Doc::write (JsonArray [entry true])] (\body =>
+            done = completed (GithubSourceRun::started (), body, GithubPagesLit::kStatus200EmptyHeaders)
+            expect (Facts::get ((Snap::record (done, vigil::Packages, 0)).facts, GithubPagesLit::kGithubAdvisories), "")
+            expect (Facts::get ((Snap::record (done, vigil::Packages, 0)).facts, GithubPagesLit::kGithubComplete), "true")
+            limited done)
+        forEachList ["{}", "["] (\body =>
+            failed = completed (GithubSourceRun::started (), body, GithubPagesLit::kStatus200EmptyHeaders)
+            expect (Facts::get ((Snap::record (failed, vigil::Packages, 0)).facts, GithubPagesLit::kGithubResult), "failed")
+            limited failed)
+        missing = completed (GithubSourceRun::started (), "[]", TestLit::kStatus200)
+        expect (Facts::get ((Snap::record (missing, vigil::Packages, 0)).facts, GithubPagesLit::kGithubComplete), "false")
+        expect (contains (Facts::get ((Snap::record (missing, vigil::Packages, 0)).facts, GithubPagesLit::kGithubProblem)) "header evidence", true)
+        limited missing
+
+    receipt (status, name, value) = Doc::write (JsonObject [Doc::num ("status", status), JsonMember "headers" (JsonArray [JsonObject [Doc::str ("name", name), Doc::str ("value", value)]])])
+
+    replayed (pending, body, guidance, pages) =
+        done = completed (pending, body, cursorReceipt ())
+        record = Snap::record (done, vigil::Packages, 0)
+        expect (contains (Facts::get (record.facts, GithubPagesLit::kGithubProblem)) guidance, true)
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubPages), pages)
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubAdvisories), GithubPagesLit::kGhsaMpwjFcr6)
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubComplete), "false")
+        expect (contains (Snap::tickets done) GithubPagesLit::kPackageGithub, false)
+        limited done
+
+    (** An owned second page cannot replay an advisory or reopen a visited cursor. *)
+    export replay () =
+        original = Doc::write (JsonArray [entry false])
+        distinct = replace (Doc::write (JsonArray [entry true])) GithubPagesLit::kGhsaMpwjFcr6 "GHSA-mpwj-fcr6-x34f" ?: ""
+        pending = firstPage ()
+        expect (Snap::tickets pending, "scan:1:package-github")
+        replayed (pending, original, "GitHub repeated an advisory", "1")
+        replayed (pending, distinct, "GitHub pagination repeated", "2")
+
+    (** Reject hostile continuation URLs without discarding the validated first page. *)
+    export foreignCursor () =
+        forEachList ["https://example.invalid/advisories?after=cursor", "${vigil::GithubHTTP::feed}&after=%ZZ"] (\address =>
+            link = receipt (200, "Link", "<${address}>; rel=\"next\"")
+            done = completed (GithubSourceRun::started (), Doc::write (JsonArray [entry false]), link)
+            record = Snap::record (done, vigil::Packages, 0)
+            expect (contains (Facts::get (record.facts, GithubPagesLit::kGithubProblem)) "changes the approved source query", true)
+            expect (Facts::get (record.facts, GithubPagesLit::kGithubAdvisories), GithubPagesLit::kGhsaMpwjFcr6)
+            expect (Facts::get (record.facts, GithubPagesLit::kGithubComplete), "false")
+            expect (contains (Snap::tickets done) GithubPagesLit::kPackageGithub, false)
+            limited done)
+
+    pageAtLimit size =
+        template = Doc::write (entry true)
+        withdrawn = mapList (range (0, satSub size 1) |> toList, \index =>
+            replace template GithubPagesLit::kGhsaMpwjFcr6 "GHSA-mpwj-fcr6-${toString (satAdd 1000 index)}" ?: "")
+        "[${join (listAppend withdrawn (Doc::write (entry false))) ","}]"
+
+    (** A full page without a continuation cannot certify complete source coverage. *)
+    export fullPage () =
+        forEachList [99, 100] (\size =>
+            done = completed (GithubSourceRun::started (), pageAtLimit size, GithubPagesLit::kStatus200EmptyHeaders)
+            record = Snap::record (done, vigil::Packages, 0)
+            expect (Facts::get (record.facts, GithubPagesLit::kGithubPages), "1")
+            expect (Facts::get (record.facts, GithubPagesLit::kGithubAdvisories), GithubPagesLit::kGhsaMpwjFcr6)
+            expect (Facts::get (record.facts, GithubPagesLit::kGithubComplete), toString (size == 99))
+            expect (contains (Facts::get (record.facts, GithubPagesLit::kGithubProblem)) "full page without completion evidence", size == 100)
+            expect (contains (Snap::tickets done) GithubPagesLit::kPackageGithub, false)
+            limited done)
+
+    (** The recovery message reflects bounded rate-limit evidence without retrying. *)
+    export rejectedHttp (status, name, value, guidance) =
+        done = completed (GithubSourceRun::started (), "[]", receipt (status, name, value))
+        record = Snap::record (done, vigil::Packages, 0)
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubResult), "failed")
+        expect (Facts::get (record.facts, GithubPagesLit::kGithubComplete), "false")
+        expect (contains (Facts::get (record.facts, GithubPagesLit::kGithubProblem)) guidance, true)
+        expect (contains (Snap::tickets done) GithubPagesLit::kPackageGithub, false)
+        limited done
+
+githubTransportSuite () =
+    githubPageLimitSuite ()
+    test ("GitHub pagination refuses a replayed advisory or cursor without clearing prior leads", \() => GithubPagesRun::replay ())
+    test ("GitHub pagination cannot redirect the approved query or erase a validated lead", \() => GithubPagesRun::foreignCursor ())
+    test ("GitHub HTTP errors give bounded recovery instructions without a silent retry", \() =>
+        GithubPagesRun::rejectedHttp (429, "Retry-After", "60", "Retry after")
+        GithubPagesRun::rejectedHttp (429, "Retry-After", "86401", "no usable retry time")
+        GithubPagesRun::rejectedHttp (403, "X-RateLimit-Remaining", "0", "rate limit to reset")
+        GithubPagesRun::rejectedHttp (503, "Retry-After", "60", "review connectivity and GitHub service status"))
+
+githubPageLimitSuite () =
+    test ("a full GitHub page without continuation preserves leads but leaves the check incomplete", \() => GithubPagesRun::fullPage ())
+
+githubPagesSuite () =
+    githubTransportSuite ()
+    test ("independent GitHub pages expose exact upstream provenance without clearing build warnings", \() => GithubPagesRun::positive ())
+    test ("GitHub continuation preserves positive leads and retrieval time through a late source failure", \() => GithubPagesRun::interrupted ())
+    test ("GitHub empty, withdrawn, malformed and missing-header outcomes cannot establish package safety", \() => GithubPagesRun::boundaries ())
+
+githubAcceptanceSuite () =
+    githubSourceSuite ()
+    githubPagesSuite ()

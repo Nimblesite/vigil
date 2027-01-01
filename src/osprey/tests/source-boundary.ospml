@@ -1,0 +1,79 @@
+// [SECURITY-PACKAGES-SOURCES]: boundary assertions within the consent/review workflow.
+namespace vigiltests
+
+import vigil::SourceCoverage
+import vigil::Facts
+import vigil::PackageData
+
+(** Synthetic source observations; no network or installed inventory is used. *)
+module SourceFixture
+    (** Synthetic source fixture helper. *)
+    export kinds () = [vigil::VendorAdvisories, vigil::HomebrewMetadata, vigil::OsvAdvisories, vigil::GithubAdvisories, vigil::CveRecords, vigil::NvdRecords, vigil::KevCatalog, vigil::CertAdvisories]
+    (** Synthetic source fixture helper. *)
+    export definition index = vigil::SourceDefinition(definitionProvider = listGet (kinds ()) index ?: vigil::VendorAdvisories, definitionEndpoint = "https://fixture.invalid/${index}", definitionRecovery = "Retry the named source")
+    (** Synthetic source fixture helper. *)
+    export definitions () = mapList (range (0, 8) |> toList, definition)
+    (** Synthetic source fixture helper. *)
+    export check definition = vigil::SourceCheck(checkProvider = definition.definitionProvider, checkEndpoint = definition.definitionEndpoint, checkIdentity = "fixture/1_1", checkRetrieved = 100, checkPublished = 95, checkState = vigil::SourceChecked, checkProblem = "", checkRecovery = definition.definitionRecovery)
+    (** Synthetic source fixture helper. *)
+    export checks () = mapList (definitions (), check)
+    (** Synthetic source fixture helper. *)
+    export complete checks = SourceCoverage::complete (definitions (), checks, "fixture/1_1", 110, 20)
+    (** Synthetic source fixture helper. *)
+    export incomplete checkStatus = expect (complete (mapList (checks (), \item => item(checkState = checkStatus))), Success(value = false))
+
+
+(** Strict source-receipt controls exercised from the end-to-end workflow. *)
+module SourceBoundary
+    independent () =
+        expect (SourceFixture::complete [], Success(value = false))
+        expect (SourceFixture::complete (SourceFixture::checks ()), Success(value = true))
+
+    states () =
+        forEachList [vigil::SourcePending, vigil::SourceUnmapped, vigil::SourceFailed, vigil::SourceStale] SourceFixture::incomplete
+
+    duplicates () =
+        first = listGet (SourceFixture::checks ()) 0 ?: SourceFixture::check (listGet (SourceFixture::definitions ()) 0 ?: vigil::SourceDefinition(definitionProvider = vigil::VendorAdvisories, definitionEndpoint = "", definitionRecovery = ""))
+        expect (SourceFixture::complete (mapList (SourceFixture::checks (), \_ => first)), Success(value = false))
+
+    identityAndTime () =
+        checks = SourceFixture::checks ()
+        expect (SourceFixture::complete (mapList (checks, \item => item(checkIdentity = "fixture/2"))), Success(value = false))
+        expect (SourceFixture::complete (mapList (checks, \item => item(checkEndpoint = "https://unregistered.invalid"))), Success(value = false))
+        expect (SourceFixture::complete (mapList (checks, \item => item(checkRetrieved = 111))), Success(value = false))
+        expect (SourceFixture::complete (mapList (checks, \item => item(checkPublished = 1))), Success(value = false))
+        expect (SourceFixture::complete (mapList (checks, \item => item(checkProblem = "truncated"))), Success(value = false))
+
+    invalidPolicy () =
+        problem = Error(message = "Invalid source registry or freshness policy; package checking remains incomplete")
+        defs = SourceFixture::definitions ()
+        expect (SourceCoverage::complete ([], [], "fixture/1_1", 110, 20), problem)
+        expect (SourceCoverage::complete (mapList (defs, \item => item(definitionProvider = vigil::OsvAdvisories)), SourceFixture::checks (), "fixture/1_1", 110, 20), problem)
+        expect (SourceCoverage::complete (mapList (defs, \item => item(definitionEndpoint = "https://same.invalid")), SourceFixture::checks (), "fixture/1_1", 110, 20), problem)
+        expect (SourceCoverage::complete (defs, SourceFixture::checks (), "", 110, 20), problem)
+        expect (SourceCoverage::complete (defs, SourceFixture::checks (), "fixture/1_1", 110, 0), problem)
+
+    orderedTime () =
+        expect (SourceFixture::complete (mapList (SourceFixture::checks (), \item => item(checkPublished = 101))), Success(value = false))
+        expect (SourceFixture::complete (mapList (SourceFixture::checks (), \item => item(checkPublished = 0))), Success(value = false))
+        expect (SourceFixture::complete (mapList (SourceFixture::checks (), \item => item(checkRetrieved = 0))), Success(value = false))
+
+    applicability () =
+        record = vigil::Evidence(evidenceId = "fixture/1_1", heading = "fixture", summary = "Synthetic receipt", path = "/fixture/1_1", source = "Synthetic", observed = 100, facts = [Facts::fact ("version", "1_1"), Facts::fact ("tap", "homebrew/core")], rule = vigil::Information)
+        inventory = vigil::Section(area = vigil::Packages, coverage = vigil::Available, reason = "Synthetic", records = [record], collected = 100)
+        report = PackageData::read "{\"findings\":[],\"checked\":1,\"complete\":true,\"skipped_formulae\":[],\"outdated_without_sbom\":[],\"unscanned_formulae\":{}}" ?: JsonNull
+        expect (SourceCoverage::complete (SourceFixture::definitions (), SourceFixture::checks (), record.evidenceId, 110, 20), Success(value = true))
+        observed = PackageData::fromSources (report, inventory, SourceFixture::definitions (), SourceFixture::checks (), 110)
+        expect (observed.coverage == vigil::Partial, true)
+        result = listGet observed.records 0 ?: record
+        expect (Facts::get (result.facts, "package.check"), "unchecked")
+
+    (** Receipt freshness never substitutes for applicability or complete source coverage. *)
+    export verify () =
+        independent ()
+        states ()
+        duplicates ()
+        identityAndTime ()
+        invalidPolicy ()
+        orderedTime ()
+        applicability ()

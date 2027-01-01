@@ -1,0 +1,22 @@
+// [UI-STORE-SLICE-ORDER]: rendering and persistence must observe the same evidence.
+namespace vigiltests
+
+import ui::Requests
+import vigil::Flow
+
+module SliceOrderLit
+    export kSectionApps = "section/apps"
+
+sliceOrderSuite () =
+    test ("pending slice reads use the last write just as native persistence does", \() =>
+        handle ui::Slices
+            fetch key => "host:${key}"
+        writes = [Requests::write (SliceOrderLit::kSectionApps, "unassessed"), Requests::write (SliceOrderLit::kSectionApps, "signature-warning"), Requests::write ("unrelated", "other")]
+        expect (Flow::held (writes, SliceOrderLit::kSectionApps), "signature-warning")
+        expect (Flow::held (writes, "unrelated"), "other")
+        expect (Flow::held (writes, "missing"), "host:missing"))
+    test ("an explicit final empty write clears a slice without falling back to host evidence", \() =>
+        handle ui::Slices
+            fetch _ => "host"
+        expect (Flow::held ([Requests::write ("key", "old"), Requests::write ("key", "")], "key"), "")
+        expect (Flow::held ([], "key"), "host"))

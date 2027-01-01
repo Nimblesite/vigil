@@ -1,0 +1,12 @@
+# [DELIVERY-ANALYSIS-PYTHON] Immutable, offline standard-library provenance.
+[tool.basilisk]
+include = ["."]
+typeshed-commit = "83c2518a9e6abbda0c44592c3483de459198f887"
+
+[tool.basilisk.rule-tags]
+pep = "error"
+suppressions = "error"
+
+# Syntax/name/import and bug-prone construct diagnostics are CI errors.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B"]

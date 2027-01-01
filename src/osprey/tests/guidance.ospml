@@ -1,0 +1,61 @@
+// [SECURITY-COVERAGE-NEXT] [SECURITY-ATTENTION-ADVICE]: incomplete evidence
+// keeps recovery instructions visible through navigation and refresh.
+namespace vigiltests
+
+import ui::Doc
+import ui::Pick
+import vigil::Codec
+import vigil::Workspace
+
+(** Registers recovery and help-link workflow assertions. *)
+guidanceSuite () =
+    test ("partial coverage exposes its recovery step and documentation before opening an area", \() =>
+        first = Seeded::started ()
+        coverage = Drive::at (first, "attention", [1])
+        text = Doc::write coverage
+        expect (contains text "fixture limits", true)
+        expect (contains text "Scan again", true)
+        expect (contains text "coverage.md", true)
+        opened = Seeded::post (first, Drive::chose ("sidebar", 1, 0, "startup"))
+        summary = Doc::write (Drive::at (opened, TestLit::kInvestigation, [1]))
+        expect (contains summary "Scan again", true)
+        expect (contains summary "coverage.md", true)
+        refreshed = Seeded::post (opened, Drive::tap (TestLit::kInvestigation, Drive::revision (opened, TestLit::kInvestigation), 0))
+        expect (contains (Drive::tickets refreshed) "apps-roots", true)
+        expect (Doc::text (Drive::route refreshed, "tab"), TestLit::kInvestigation))
+
+(** Exercises recovery through launch, area selection, scope expansion and refresh. *)
+module Guided
+    held (coverage, key) = match key == "section/startup"
+        true =>
+            section = Flags::section (vigil::Startup, coverage, [])
+            reason = "A historical source with a deliberately long collection limit: the first path was readable, a second path could not be read, a third source was not observed, and this entire explanation must remain available in the scope disclosure."
+            Codec::sectionText (section(reason = Pick::either (coverage == vigil::Stale, reason, section.reason)))
+        false => ""
+
+    (** Checks the state-specific instructions and that scope expansion and refresh still work. *)
+    export run (coverage, expected) =
+        first = Drive::open (Drive::launch ("macos", 0, "[]"), \key => held (coverage, key))
+        opened = Drive::deliver (first, Drive::chose ("sidebar", 1, 0, "startup"), \key => held (coverage, key))
+        summary = Doc::write (Drive::at (opened, TestLit::kInvestigation, [1]))
+        expect (contains summary expected, true)
+        expect (contains summary "coverage.md", true)
+        event = Doc::number (Drive::at (opened, TestLit::kInvestigation, [1, 1]), "event")
+        expanded = Drive::deliver (opened, Drive::turned (TestLit::kInvestigation, Drive::revision (opened, TestLit::kInvestigation), event, true), \key => held (coverage, key))
+        expect (Doc::flag (Doc::field (Drive::store expanded, "query"), "scopeOpen"), true)
+        refreshed = Drive::deliver (expanded, Drive::tap (TestLit::kInvestigation, Drive::revision (expanded, TestLit::kInvestigation), 0), \key => held (coverage, key))
+        expect (contains (Drive::tickets refreshed) "apps-roots", true)
+        expect (join (Doc::texts (refreshed, "diagnostics")) ";", "")
+
+(** Registers state-specific recovery and a fully collected benign control. *)
+recoverySuite () =
+    test ("every incomplete coverage state gives a specific next step through area navigation and retry", \() =>
+        Guided::run (vigil::Partial, "address the named unreadable entries")
+        Guided::run (vigil::Stale, "out of date")
+        Guided::run (vigil::Denied, "Review the denied path")
+        Guided::run (vigil::Failed, "correct its cause")
+        Guided::run (vigil::Unsupported, "cannot add an unsupported capability")
+        Guided::run (vigil::Available, "Collected")
+        handle static Signal<vigil::Sections>
+            read => vigil::Sections(sectionKeys = [], sectionTexts = [])
+        expect (Workspace::cause vigil::Apps, ""))

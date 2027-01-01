@@ -1,0 +1,31 @@
+// Implements [PLATFORM-IOS]: iOS does not expose other apps' processes,
+// permissions or files, so the iPhone edition reviews an imported Mac report.
+// No live protection or synchronization is active. ${Availability::warning}
+namespace vigil
+
+import ui::Doc
+import ui::Ui
+
+(** The iPhone page. *)
+module PhonePage
+    recordRow (area, record) = Ui::item (CheckDetails::key (area, record), Shared::observation record)
+
+    sectionView (section, phone) = Ui::section (Areas::title section.area, section.reason, [Ui::caption "Imported snapshot · ${Shared::local section.collected}. ${Availability::scope section.area}", Ui::rows (mapList (section.records, \record => recordRow (section.area, record)), phone.importPick, Acts::set PickImported)])
+
+    detail (sections, phone) = match CheckDetails::selected (sections, phone.importPick)
+        Error _ => []
+        Success flag => [Ui::section (flag.flagged.heading, "Unverified imported snapshot; these are reported checks, not a current device assessment.", [Ui::text flag.flagged.summary, Ui::pair ("Source", flag.flagged.source), Ui::pair ("Observed", Shared::local flag.flagged.observed), Ui::pair ("Path", flag.flagged.path), CheckDetails::view (flag.flagArea, flag.flagged)])]
+
+    report (text, phone) = match text == ""
+        true => []
+        false =>
+            sections = Availability::sections (Reports::sections (Doc::parse text))
+            listConcat (detail (sections, phone)) (mapList (sections, \section => sectionView (section, phone)))
+
+    (** The iPhone page: it reviews a report imported from the Mac, since iOS cannot observe other apps ([PLATFORM-IOS]). *)
+    export page : Unit -> ui::Node<Action>
+    page () =
+        phone = Watch::phone ()
+        failure = Shared::when (phone.importFailure != "", Shared::danger phone.importFailure)
+        intro = Ui::section ("", "", listConcat [Shared::brand (), Shared::title "iPhone investigation", Ui::text "Import a Mac evidence report to review its recorded checks, warnings and timestamps. Imported evidence is historical and unverified.", Ui::button ("Import evidence report", "square.and.arrow.down", Acts::tool ImportReport)] failure)
+        Ui::screen ("Vigil", "", [], listPrepend (report ((Watch::imported ()).importedText, phone)) intro)

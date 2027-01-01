@@ -1,0 +1,141 @@
+// Implements [SECURITY-COLLECTORS] and [SECURITY-COLLECTORS-IDENTITY]: the
+// host returns raw command output and file metadata; every interpretation
+// happens here. Malformed input is a visible error, never a guess.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** Path components without touching the file system. *)
+module Paths
+    (** The last component of `path`, ignoring trailing slashes. *)
+    export name path = listGet (filterList (split path "/" ?: [], \part => part != "")) (satSub (length (filterList (split path "/" ?: [], \part => part != ""))) 1) ?: path
+
+    (** The last component of `path` without its extension; a leading dot is part of the name, not an extension. *)
+    export stem path =
+        last = name path
+        match indexOf last "." ?: 0 - 1
+            -1 => last
+            0 => last
+            _ => substring last 0 (lastDot last) ?: last
+
+    lastDot text = range (0, byteLength text) |> fold 0 (\(found, index) => Pick::either ((substring text index (satAdd index 1) ?: "") == ".", index, found))
+
+    (** The extension of the last component of `path`, without its dot, or an empty string. *)
+    export extension path = match indexOf (name path) "."
+        Error _ => ""
+        Success _ => drop (name path) (satAdd (lastDot (name path)) 1)
+
+    (** `path` up to its last slash. *)
+    export parent path = take path (lastSlash path)
+
+    lastSlash text = range (0, byteLength text) |> fold 0 (\(found, index) => Pick::either ((substring text index (satAdd index 1) ?: "") == "/", index, found))
+
+    (** True when any component of `path` is hidden (starts with a dot). *)
+    export hidden path = Lists::any (split path "/" ?: [], \part => startsWith part ".")
+
+(** Turns collected metadata into records: apps, processes, launch items, packages, hidden files and protection checks. *)
+module Parse
+    (** `text` up to the first `marker`, or all of it when the marker is absent. *)
+    export before (text, marker) = match indexOf text marker
+        Success at => take text at
+        Error _ => text
+
+    (** An unassessed record with its facts sorted by key. *)
+    export evidence (id, heading, summary, path, source, now, facts) = Evidence(evidenceId = id, heading = heading, summary = summary, path = path, source = source, observed = now, facts = Facts::sorted facts, rule = Unassessed)
+
+    process (now, line) =
+        fields = words line
+        started = join (Lists::slice (fields, 2, 7)) " "
+        command = join (Lists::slice (fields, 7, length fields)) " "
+        pid = listGet fields 0 ?: ""
+        parent = listGet fields 1 ?: ""
+        evidence ("${pid}:${started}", Paths::name command, "PID ${pid} · parent ${parent} · started ${started}. Snapshot; process may have exited.", command, "ps: pid, ppid, lstart, comm (no arguments)", now, [Facts::fact ("pid", pid), Facts::fact ("parent", parent), Facts::fact ("started", started)])
+
+    processLine line =
+        fields = words line
+        numeric = (parseInt (listGet fields 0 ?: "x") ?: 0 - 1) >= 0 && (parseInt (listGet fields 1 ?: "x") ?: 0 - 1) >= 0
+        length fields >= 8 && numeric
+
+    (** `ps -axo pid=,ppid=,lstart=,comm=` output. *)
+    export processes (text, now) =
+        rows = filterList (lines text, \line => trim line != "")
+        match Lists::all (rows, \line => processLine line)
+            false => Error(message = "Unrecognized process snapshot format")
+            true => Success(value = mapList (rows, \line => process (now, line)))
+
+    (** A launchd property list's `Label` and `Program`/`ProgramArguments`, as JSON from the host. *)
+    export launchItem (values, definition, now) =
+        label = jsonText (Doc::field (values, "Label")) ?: ""
+        program = match jsonText (Doc::field (values, "Program"))
+            Success value => value
+            Error _ => jsonText (listGet (Doc::items (Doc::field (values, "ProgramArguments"))) 0 ?: JsonNull) ?: ""
+        match label != "" && program != ""
+            false => Error(message = "Invalid startup definition: ${definition}")
+            true => Success(value = evidence (definition, label, "Configured startup item; this does not establish execution. Definition: ${definition}", program, "launchd property list", now, [Facts::fact ("hidden", toString (Paths::hidden program)), Facts::fact ("runAtLoad", toString (jsonBool (Doc::field (values, "RunAtLoad")) ?: false)), Facts::fact ("definition", definition)]))
+
+    shown value = match Shapes::kind value
+        "string" => jsonText value ?: ""
+        "null" => "unknown"
+        _ => Doc::write value
+
+    (** A Homebrew `INSTALL_RECEIPT.json`: a local claim, not authenticated package identity. *)
+    export receipt (text, path, now) = match byteLength text <= 1000000
+        false => Error(message = "Missing or malformed Homebrew receipt provenance")
+        true =>
+            doc = Doc::parse text
+            tap = jsonText (Doc::field (Doc::field (doc, "source"), "tap")) ?: ""
+            version = Paths::name path
+            match tap == ""
+                true => Error(message = "Missing or malformed Homebrew receipt provenance")
+                false => Success(value = evidence (path, Paths::name (Paths::parent path), "Installed ${version} · ${tap}. Local receipt; support status and vulnerability applicability remain unknown.", path, "Homebrew INSTALL_RECEIPT.json", now, [Facts::fact ("version", version), Facts::fact ("version.observedAt", toString now), Facts::fact ("tap", tap), Facts::fact ("installedOnRequest", shown (Doc::field (doc, "installed_on_request"))), Facts::fact ("bottle", shown (Doc::field (doc, "poured_from_bottle"))), Facts::fact ("kind", "formula")]))
+
+    (** A Homebrew package whose receipt could not be read: the version comes from its Cellar folder, the tap is unknown, and the summary says why. *)
+    export unreadableReceipt (path, problem, now) = evidence (path, Paths::name (Paths::parent path), "Receipt unavailable: ${problem}", path, "Homebrew Cellar directory", now, [Facts::fact ("version", Paths::name path), Facts::fact ("tap", "unknown")])
+
+    usage suffixed = match length suffixed == 0
+        true => "None declared; this does not establish permission status"
+        false => join (Lists::sortBy (suffixed, \(a, b) => a < b)) ", "
+
+    (** An app's list line: its version and bundle identifier. *)
+    export listing (version, identity) = "Version ${version} · ${identity}"
+
+    (** An app bundle's on-disk Info.plist: unverified until its signature is inspected. *)
+    export app (path, values, suffixed, now) =
+        version = jsonText (Doc::field (values, "CFBundleShortVersionString")) ?: "unknown"
+        identity = jsonText (Doc::field (values, "CFBundleIdentifier")) ?: "unknown identity"
+        evidence (path, Paths::stem path, listing (version, identity), path, "On-disk Info.plist (unverified until signature inspection)", now, [Facts::fact ("signing", "unknown"), Facts::fact ("sandbox", "unknown"), Facts::fact ("declaredUsage", usage suffixed), Facts::fact ("version", version), Facts::fact ("bundle", identity)])
+
+    (** A hidden file's metadata only; hidden files are common and do not by themselves indicate spyware. *)
+    export hiddenEntry (path, now) = evidence (path, Paths::name path, "Hidden metadata only. Hidden files are common and do not by themselves indicate spyware.", path, "FileManager metadata", now, [Facts::fact ("hidden", "true")])
+
+    // [SECURITY-PROTECTION-UNKNOWN]: only an exact expected status proves a state.
+    protectionStatus (name, output) = match "${name}|${toLowerCase (trim output)}"
+        "System Integrity Protection|system integrity protection status: enabled." => "false"
+        "System Integrity Protection|system integrity protection status: disabled." => "true"
+        "Signed system volume|authenticated root status: enabled." => "false"
+        "Signed system volume|authenticated root status: disabled." => "true"
+        "Signed system volume|authenticated root status: enabled" => "false"
+        "Signed system volume|authenticated root status: disabled" => "true"
+        "Gatekeeper|assessments enabled" => "false"
+        "Gatekeeper|assessments disabled" => "true"
+        _ => ""
+
+    (** Unknown output is retained as evidence, never interpreted as protection enabled. *)
+    export protection (name, executable, output, now) =
+        disabled = protectionStatus (name, output)
+        summary = Pick::either (disabled == "", "Protection state unknown; this observation cannot clear an earlier warning. Reported output: ${trim output}", trim output)
+        evidence (name, name, summary, "", executable, now, [Facts::fact ("disabled", disabled)])
+
+    guidance (name, advice) = evidence (name, name, advice, "", "Apple Mac User Guide: Privacy & Security", 0, [Facts::fact ("grant", "unknown"), Facts::fact ("kind", "guidance")])
+
+    (** Implements [SECURITY-COLLECTORS-PERMISSIONS]: guidance is not observed authorization. *)
+    export permissions () = [
+        guidance ("Accessibility", "Assistive tools may control other apps. Review unfamiliar entries; legitimate accessibility tools need this access."),
+        guidance ("Input Monitoring", "Review apps permitted to monitor keyboard input. Permission alone does not establish keylogging."),
+        guidance ("Screen & System Audio Recording", "Review recording tools against the work you expect them to perform."),
+        guidance ("Full Disk Access", "Review broad file access for tools you no longer use. Backup and security tools may require it."),
+        guidance ("Camera", "Review camera access in Privacy & Security. A usage-description string does not prove access was granted."),
+        guidance ("Microphone", "Review microphone access. Legitimate calling and recording apps commonly require it."),
+    ]

@@ -1,0 +1,42 @@
+// [UI-EFFECTS-NATIVE-DISPATCH]: shared synthetic package inputs, never device observations.
+namespace nativeproof
+
+import ui::Doc
+import vigil::Codec
+import vigil::Facts
+import vigil::Initial
+import vigil::Nvd
+import vigil::PackageNvdData
+import vigil::Slices
+
+(** Shared package input construction; assertions remain in Osprey verifiers. *)
+module PackageFixture
+    (** Synthetic approved receipt, not device inventory or an executed source result. *)
+    export record () = PackageNvdData::fresh (vigil::Evidence(evidenceId = "zlib/1.2.12", heading = "zlib", summary = "Synthetic receipt", path = "/fixture/zlib/1.2.12", source = "Fixture", observed = 1700000000, facts = [Facts::fact ("version", "1.2.12"), Facts::fact ("version.observedAt", "1700000000"), Facts::fact ("tap", "homebrew/core"), Facts::fact ("package.check", "unchecked"), Facts::fact ("package.osv", "no-known-match"), Facts::fact ("package.sources", "incomplete")], rule = vigil::PackageCheckIncomplete))
+
+    (** State after a synthetic positive local OS observation, before the NVD reply. *)
+    export queried () =
+        original = record ()
+        cpe = PackageNvdData::target original ?: "missing reviewed identity"
+        fields = ["cpe", "identity", "version", "os.version", "os", "os.source", "database", "next", "query", "observed", "requestedAt"]
+        values = [cpe, original.evidenceId, "1.2.12", "13.0.0", "cpe:2.3:o:apple:macos:13.0.0:*:*:*:*:*:*:*", "/usr/bin/sw_vers -productVersion", vigil::Verdicts::database, "0", Nvd::address (cpe, 0), "1700000000", "1700000010"]
+        PackageNvdData::with (original, mapList (range (0, length fields) |> toList, \index => PackageNvdData::field (listGet fields index ?: "missing", listGet values index ?: "missing")))
+
+    snapshot (stage, item, inspecting) =
+        context = ui::Context(now = 1700000020, offset = 0, platform = "macos", home = "/fixture", arguments = [], hostDark = false)
+        store = Initial::store context
+        scan = store.scan
+        activity = store.activity
+        review = store.review
+        carry = ui::Pick::either (stage == "package-nvd-os", [item.evidenceId], [])
+        findings = ui::Pick::either (item.rule == vigil::PackageVulnerability, [vigil::Findings::create (vigil::Packages, item, 1700000020)], [])
+        waiting = store(scan = scan(generation = 1, inflight = "scan:1:${stage}", carry = carry, inspecting = inspecting), activity = activity(busy = true), review = review(findings = findings))
+        clock = JsonObject [Doc::num ("now", 1700000020), Doc::num ("offset", 0), Doc::str ("platform", "macos"), Doc::str ("home", "/fixture"), JsonMember "arguments" (JsonArray [])]
+        Doc::write (JsonObject [JsonMember "context" clock, JsonMember "store" (Slices::save waiting), JsonMember "frames" (JsonArray [])])
+
+    (** One owned completion; no command, network request or user data is executed. *)
+    export frame (expected, stage, item, slice, text, result, inspecting) =
+        section = vigil::Section(area = vigil::Packages, coverage = vigil::Partial, reason = "Synthetic approved check", records = [item], collected = 1700000000)
+        held = JsonArray [JsonObject [Doc::str ("key", "section/packages"), Doc::str ("text", Codec::sectionText section)], JsonObject [Doc::str ("key", slice), Doc::str ("text", text)]]
+        event = "{\"kind\":\"completed\",\"ticket\":\"scan:1:${stage}\",\"ok\":true,\"result\":${result},\"now\":1700000020}"
+        JsonObject [Doc::str ("expected", expected), Doc::str ("state", snapshot (stage, item, inspecting)), Doc::str ("event", event), JsonMember "slices" held]

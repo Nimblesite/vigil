@@ -1,0 +1,78 @@
+// [SECURITY-PACKAGES-CHECK] [SECURITY-COVERAGE-HONESTY]: no implicit disclosure.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import ui::Runtime
+import ui::Ui
+
+(** Explicit, bounded Homebrew checking; receipt collection never invokes it. *)
+module PackageChecks
+    (** True when every displayed receipt has an explicit check outcome. *)
+    export completedSection section = length section.records > 0 && Lists::all (section.records, completedRecord)
+
+    completedRecord record = match Facts::get (record.facts, "package.check")
+        "affected" => record.rule == PackageVulnerability && Facts::get (record.facts, "package.cves") != ""
+        "unchecked" => record.rule == PackageCheckIncomplete
+        "no-known-match" => record.rule == Information
+        _ => false
+
+    (** Whether the current package section can be displayed as check evidence. *)
+    export ready () = match Watch::section (Packages)
+        Success section => completedSection section
+        Error _ => false
+
+    inventory () = Flow::collected ([], Packages)
+
+    executable records = Pick::either (Lists::any (records, \record => startsWith record.path "/opt/homebrew/"), "/opt/homebrew/bin/brew", "/usr/local/bin/brew")
+
+    command records = ui::Run(executable = "/usr/bin/env", arguments = ["HOMEBREW_NO_ANALYTICS=1", "HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_ENV_HINTS=1", "NONINTERACTIVE=1", executable records, "vulns", "--json"], timeout = 120000, outputLimit = 8000000, plist = false, runSlice = "work/run")
+
+    start (store, section) = match length section.records > 0
+        false => Runtime::step (Flow::alert (store, "No standard Homebrew formula receipts are available. Refresh the inventory first; custom prefixes and casks are unsupported."))
+        true =>
+            query = store.query
+            Supplements::begin (store(query = query(consent = false)), "package-check", "Checking Homebrew formulae against OSV; package metadata disclosure approved…", command section.records)
+
+    (** Starts only after explicit per-run disclosure approval; no scan calls this. *)
+    export begin store = match store.query.consent && store.activity.busy == false && store.route.tab == "investigation" && store.focus.focusArea == (Packages)
+        false => Runtime::step (Flow::alert (store, "Approve the package metadata disclosure before running this check."))
+        true => match inventory ()
+            Error problem => Runtime::step (Flow::alert (store, "Collect Homebrew receipts first: ${problem}"))
+            Success section => start (store, section)
+
+    (** A failed check replaces current coverage with an explicit failure, retaining unresolved findings. *)
+    export failed (context, store, reason) = Scanning::replace (context, store, Flow::failed (Packages, "Package checking failed: ${reason}. Install/update Homebrew 7, review connectivity and retry. No package is cleared by this failure.", context.now), [])
+
+    result (context, store, doc) = match inventory ()
+        Error problem => failed (context, store, problem)
+        Success section => VendorPackages::begin (context, store, PackageData::section (doc, section, context.now))
+
+    (** Accepts exit 1 with valid findings/coverage, since Homebrew uses it for vulnerabilities. *)
+    export completed (context, store, output) = match Shapes::number (output, "status") && Shapes::text (output, "stderr") && Doc::number (output, "status") <= 1 && Doc::number (output, "status") >= 0
+        false => failed (context, store, "Homebrew exited ${Doc::number (output, "status")}: ${Doc::text (output, "stderr")}")
+        true => match PackageData::read (perform ui::Slices.fetch "work/run")
+            Error problem => failed (context, store, problem)
+            Success doc => result (context, store, doc)
+
+(** Disclosure and next step stay visible before any package inventory can appear. *)
+module PackageView
+    continuation (idle, approved) = match Watch::section (Packages)
+        Error _ => []
+        Success section => match PackageCve::waiting section > 0
+            false => []
+            true => [Ui::caption "${PackageCve::waiting section} CVE record checks remain. Approve the source requests above, then continue. Existing warnings remain open.", Ui::action ("Continue CVE record checks", "arrow.clockwise", ui::Plain, idle && approved, Acts::collect ContinuePackageCve)]
+
+    (** Controls require a fresh explicit approval for each Homebrew scan. *)
+    export controls () =
+        query = Watch::query ()
+        idle = (Watch::activity ()).busy == false
+        Ui::column (listConcat [Ui::text "Homebrew queries OSV.dev with installed package identities, versions and source repository URLs, and may fetch Homebrew/GitHub metadata. Vigil also downloads curl’s public vendor advisory feed when curl receipts are present; no installed metadata is sent to curl. GitHub Security Advisories receives the reviewed npm package name yarn for core Yarn receipts; installed versions remain local. Reviewed exact upstream formula identities are also queried against NIST NVD, sending only product identities; installed versions and observed macOS conditions are evaluated locally. Reported CVE IDs are cross-checked with the CVE Program public API (cveawg.mitre.org); these metadata lookups do not establish affected-build applicability. The separate npm check downloads the public OSV npm database and matches the selected node_modules folder locally with checksum-verified OSV-Scanner 2.7.1. Installed npm metadata is not uploaded. File contents are not sent. This optional check is off until you approve each run.", Ui::toggle ("Allow this package check and its described source requests", query.consent, Acts::turn Consent), Ui::action ("Run package vulnerability check", "exclamationmark.shield", ui::Prominent, idle && query.consent, Acts::collect CheckPackages), Ui::action ("Scan installed npm tools", "exclamationmark.shield", ui::Plain, idle && query.consent, Acts::collect CheckNpmPackages)] (continuation (idle, query.consent)))
+
+    reason () = match Watch::section (Packages)
+        Error _ => "Refresh to collect standard Homebrew formula receipts first. Casks, custom prefixes and other package managers are unsupported."
+        Success section => Pick::either (section.coverage == Failed, section.reason, "Vulnerability checks not performed. Refreshing only collects receipts; approve and run the package check below. The package list appears once every formula has a check result.")
+
+    (** The pre-check page contains no package list, empty findings verdict or success badge. *)
+    export page () = Workspace::checkPage (Packages, "Package checks", "Approval required", reason (), controls ())

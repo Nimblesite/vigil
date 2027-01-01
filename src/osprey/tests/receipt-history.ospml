@@ -1,0 +1,53 @@
+// [SECURITY-COLLECTORS-OBSERVATION-TIME]: collection time is not a package-content change.
+namespace vigiltests
+
+import ui::Doc
+import ui::Lists
+import vigil::Codec
+import vigil::Facts
+
+module ReceiptHistoryLit
+    export kVersionObservedat = "version.observedAt"
+
+(** Real multi-area refreshes retain timestamp provenance without inventing package changes. *)
+module ReceiptHistory
+    first () = Mac::archived (Mac::snapshot (Snap::launched (), "/Users/test/.hidden/agent"))
+
+    refresh (session, receipts) =
+        started = Snap::toolbar (session, 0)
+        expect (Snap::tickets started, "scan:2:apps-roots")
+        prior = Mac::protection (Mac::files (Mac::startup (Mac::processes (Mac::apps started), "/Users/test/.hidden/agent")))
+        expect (Snap::tickets prior, "scan:2:cellars")
+        done = Mac::packagesAt (prior, receipts, 1700000100)
+        expect (Snap::summary (done, vigil::Packages), "available:4")
+        expect (Facts::get ((Snap::record (done, vigil::Packages, 0)).facts, ReceiptHistoryLit::kVersionObservedat), "1700000100")
+        done
+
+    edited () =
+        original = Doc::parse (listGet (Mac::receipts ()) 0 ?: "")
+        text = replace (Doc::text (original, "text")) "\"installed_on_request\":true" "\"installed_on_request\":false" ?: ""
+        listConcat [Mac::text (Doc::text (original, "path"), text)] (Lists::slice (Mac::receipts (), 1, 4))
+
+    (** A timestamp-only refresh changes no content; a real receipt-field change still counts. *)
+    export current () =
+        baseline = first ()
+        expect (Facts::get ((Snap::record (baseline, vigil::Packages, 0)).facts, ReceiptHistoryLit::kVersionObservedat), "1700000006")
+        same = refresh (baseline, Mac::receipts ())
+        expect (Doc::number (Snap::slice (same, "activity"), "differences"), 0)
+        changed = refresh (baseline, edited ())
+        expect (Facts::get ((Snap::record (changed, vigil::Packages, 0)).facts, "installedOnRequest"), "false")
+        expect (Doc::number (Snap::slice (changed, "activity"), "differences"), 1)
+
+    (** Upgrading a stored receipt without observation-time metadata does not invent a content change. *)
+    export legacy () =
+        baseline = first ()
+        section = Snap::section (baseline, vigil::Packages) ?: vigil::Flow::failed (vigil::Packages, "Missing fixture", 0)
+        legacy = section(records = mapList (section.records, \record => record(facts = filterList (record.facts, \fact => fact.factKey != ReceiptHistoryLit::kVersionObservedat))))
+        saved = Snap::hold (baseline, "section/packages", Codec::sectionText legacy)
+        expect (Facts::get ((Snap::record (saved, vigil::Packages, 0)).facts, ReceiptHistoryLit::kVersionObservedat), "")
+        refreshed = refresh (saved, Mac::receipts ())
+        expect (Doc::number (Snap::slice (refreshed, "activity"), "differences"), 0)
+
+receiptObservationHistorySuite () =
+    test ("advancing package observation time alone reports no change while a real receipt edit still counts", \() => ReceiptHistory::current ())
+    test ("adding observation-time provenance to legacy receipts does not report package content changes", \() => ReceiptHistory::legacy ())

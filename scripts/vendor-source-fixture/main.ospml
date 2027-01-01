@@ -1,0 +1,26 @@
+// [SECURITY-PACKAGES-SOURCES-VENDOR]: execute the production parser against the public feed.
+namespace vendorproof
+
+import vigil::Facts
+import vigil::VendorCurl
+
+record () = vigil::Evidence(evidenceId = "/fixture/curl/8.4.0", heading = "curl", summary = "Synthetic installed identity; no device data", path = "/fixture/curl/8.4.0", source = "Fixture", observed = 1793059200, facts = [Facts::fact ("tap", "homebrew/core"), Facts::fact ("version", "8.4.0"), Facts::fact ("package.check", "unchecked")], rule = vigil::PackageCheckIncomplete)
+
+check items =
+    inventory = vigil::Section(area = vigil::Packages, coverage = vigil::Partial, reason = "Fixture", records = [record ()], collected = 1793059200)
+    checked = VendorCurl::apply (inventory, items, 1793059200)
+    result = listGet checked.records 0 ?: record ()
+    expect (Facts::get (result.facts, "vendor.check"), "upstream-version-match")
+    expect (contains (Facts::get (result.facts, "vendor.cves")) "CVE-2023-46218", true)
+    expect (Facts::get (result.facts, "package.check"), "unchecked")
+    expect (checked.coverage == vigil::Partial, true)
+
+feedText = input ()
+test ("current full curl vendor feed is supported and independently discovers affected upstream 8.4.0", \() =>
+    match VendorCurl::read feedText
+        Error problem =>
+            print problem
+            expect ("supported complete public vendor feed", problem)
+        Success items =>
+            expect (length items > 0, true)
+            check items)

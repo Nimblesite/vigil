@@ -1,0 +1,119 @@
+// Generated models from docs/models.td. [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]
+namespace vigil
+
+type CpeTruth = CpeTrue | CpeFalse | CpeUnknown
+
+type CpeProof =
+    proofValue : CpeTruth
+    proofTrue : CpeTruth
+    proofFalse : CpeTruth
+
+type CpeContext =
+    contextOs : string
+    contextNames : List<string>
+
+type NvdAssessment =
+    assessmentMatches : List<Json>
+    assessmentUnknowns : List<string>
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** Three-valued conditions and positive-target proof provenance. Unknown is never false. *)
+module CpeTruths
+    (** Truth from positively known evidence. *)
+    export known value = Pick::either (value, CpeTrue, CpeFalse)
+
+    (** Logical complement preserves uncertainty. *)
+    export invert value = match value
+        CpeTrue => CpeFalse
+        CpeFalse => CpeTrue
+        CpeUnknown => CpeUnknown
+
+    (** Kleene conjunction: a proven false condition dominates. *)
+    export both (a, b) = match (a == CpeFalse || b == CpeFalse)
+        true => CpeFalse
+        false => Pick::either (a == CpeTrue && b == CpeTrue, CpeTrue, CpeUnknown)
+
+    (** Kleene disjunction: a proven true condition dominates. *)
+    export either (a, b) = match (a == CpeTrue || b == CpeTrue)
+        true => CpeTrue
+        false => Pick::either (a == CpeFalse && b == CpeFalse, CpeFalse, CpeUnknown)
+
+    (** Conjoin condition evidence. *)
+    export all values = foldList (values, CpeTrue, both)
+
+    (** Disjoin condition evidence. *)
+    export any values = foldList (values, CpeFalse, either)
+
+    combined (a, b, conjunction) =
+        value = Pick::either (conjunction, both (a.proofValue, b.proofValue), either (a.proofValue, b.proofValue))
+        positive = Pick::either (conjunction, both (value, either (a.proofTrue, b.proofTrue)), either (a.proofTrue, b.proofTrue))
+        negative = Pick::either (conjunction, either (a.proofFalse, b.proofFalse), both (invert value, either (a.proofFalse, b.proofFalse)))
+        CpeProof(proofValue = value, proofTrue = positive, proofFalse = negative)
+
+    (** AND/OR proofs retain the branch actually supporting the target's vulnerability. *)
+    export aggregate (proofs, conjunction) =
+        initial = CpeProof(proofValue = known conjunction, proofTrue = CpeFalse, proofFalse = CpeFalse)
+        foldList (proofs, initial, \(a, b) => combined (a, b, conjunction))
+
+    (** Negation swaps true/false witnesses, including double-negated target evidence. *)
+    export negate (proof, negated) = Pick::either (negated, CpeProof(proofValue = invert proof.proofValue, proofTrue = proof.proofFalse, proofFalse = proof.proofTrue), proof)
+
+(** CPE constraints against positive observations; absent prerequisite software is unknown.
+    NIST IR 7696 distinguishes ANY, NA and literal attributes. Unsupported patterns
+    and version schemes stay unknown, rather than receiving a guessed order. *)
+module CpeMatching
+    (** One unescaped CPE component; unavailable observations read empty. *)
+    export field (name, index) = listGet (split name ":" ?: []) index ?: ""
+
+    attribute (pattern, observed) = match pattern == "*"
+        true => CpeTrue
+        false => match observed == "" || observed == "*" || contains pattern "\\" || contains pattern "*" || contains pattern "?"
+            true => CpeUnknown
+            false => CpeTruths::known (toLowerCase pattern == toLowerCase observed)
+
+    bound (entry, key, version, accept) = match Shapes::kind (Doc::field (entry, key)) == "null"
+        true => CpeTrue
+        false => match Nvd::compare (version, Doc::text (entry, key))
+            Error _ => CpeUnknown
+            Success compared => CpeTruths::known (accept compared)
+
+    ranged (entry, version) = CpeTruths::all [bound (entry, "versionStartIncluding", version, \found => found >= 0), bound (entry, "versionStartExcluding", version, \found => found > 0), bound (entry, "versionEndIncluding", version, \found => found <= 0), bound (entry, "versionEndExcluding", version, \found => found < 0)]
+
+    // [SECURITY-APPS-VULNERABILITIES-NVD-ACCURACY]: this identity spans classic Mac OS and modern macOS.
+    // https://nvd.nist.gov/vuln/detail/CVE-2001-0102 uses an unbounded wildcard for a Mac OS 9 flaw.
+    versionEvidence entry =
+        ambiguous = Doc::flag (entry, "vulnerable") && startsWith (toLowerCase (Doc::text (entry, "criteria"))) "cpe:2.3:o:apple:macos:*:"
+        bounded = Lists::any (["versionStartIncluding", "versionStartExcluding", "versionEndIncluding", "versionEndExcluding"], \key => Doc::has (entry, key))
+        Pick::either (ambiguous && bounded == false, CpeUnknown, CpeTrue)
+
+    syntax name =
+        parts = split name ":" ?: []
+        length parts >= 6 && length parts <= 13 && field (name, 0) == "cpe" && field (name, 1) == "2.3"
+
+    (** All eleven CPE attributes constrain the match; fixed versions are literal, not padded. *)
+    export matched (entry, name) = match syntax name && length (split (Doc::text (entry, "criteria")) ":" ?: []) == 13
+        false => CpeUnknown
+        true =>
+            criteria = Doc::text (entry, "criteria")
+            attributes = mapList (range (2, 13) |> toList, \index => attribute (field (criteria, index), field (name, index)))
+            CpeTruths::all [CpeTruths::all attributes, ranged (entry, field (name, 5)), versionEvidence entry]
+
+    identity (entry, subject) = CpeTruths::all (mapList ([2, 3, 4], \index => attribute (field (Doc::text (entry, "criteria"), index), field (subject, index))))
+
+    condition (entry, subject, context) = match (Doc::flag (entry, "vulnerable") && identity (entry, subject) == CpeTrue)
+        true => matched (entry, subject)
+        false => match field (Doc::text (entry, "criteria"), 2) == "o" && context.contextOs != ""
+            true => matched (entry, context.contextOs)
+            false => match CpeTruths::any (mapList (listPrepend context.contextNames subject, \name => matched (entry, name)))
+                CpeTrue => CpeTrue
+                _ => CpeUnknown
+
+    (** A prerequisite can hold without making its product the vulnerable target. *)
+    export proof (entry, subject, context) =
+        value = condition (entry, subject, context)
+        target = Pick::either (Doc::flag (entry, "vulnerable"), matched (entry, subject), CpeFalse)
+        negative = Pick::either (Doc::flag (entry, "vulnerable") && identity (entry, subject) == CpeTrue, CpeTruths::both (CpeTruths::invert value, CpeTruths::invert target), CpeFalse)
+        CpeProof(proofValue = value, proofTrue = CpeTruths::both (value, target), proofFalse = negative)

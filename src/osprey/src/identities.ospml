@@ -1,0 +1,64 @@
+// Generated models from docs/models.td. [SECURITY-APPS-VULNERABILITIES-IDENTITY]
+namespace vigil
+
+type ProductIdentity =
+    identityBundle : string
+    identityVendor : string
+    identityProduct : string
+
+import ui::Lists
+
+(** The reviewed registry of exact NVD product identities ([SECURITY-APPS-VULNERABILITIES-IDENTITY]).
+    Each entry pairs a bundle identifier with a CPE vendor and product confirmed in the NVD CPE dictionary
+    (https://nvd.nist.gov/products/cpe) on 2026-10-27; Zed, iTerm2, Thunderbird and Telegram Desktop on 2026-10-28. No name is guessed: an app absent from this list is
+    reported as having no reviewed identity, never as clear. *)
+module Identities
+    entry (bundle, vendor, product) = ProductIdentity(identityBundle = bundle, identityVendor = vendor, identityProduct = product)
+
+    apple () = [
+        entry ("com.apple.Safari", "apple", "safari"), entry ("com.apple.dt.Xcode", "apple", "xcode"), entry ("com.apple.iWork.Keynote", "apple", "keynote"),
+        entry ("com.apple.iWork.Numbers", "apple", "numbers"), entry ("com.apple.iWork.Pages", "apple", "pages"), entry ("com.apple.TransporterApp", "apple", "transporter"),
+    ]
+
+    browsers () = [
+        entry ("org.mozilla.firefox", "mozilla", "firefox"), entry ("com.google.Chrome", "google", "chrome"),
+        entry ("com.microsoft.edgemac", "microsoft", "edge_chromium"), entry ("com.operasoftware.Opera", "opera", "opera_browser"),
+    ]
+
+    communication () = [
+        entry ("org.whispersystems.signal-desktop", "signal", "signal-desktop"), entry ("com.hnc.Discord", "discord", "discord"),
+        entry ("com.microsoft.teams2", "microsoft", "teams"), entry ("com.cisco.webexmeetingsapp", "cisco", "webex_meetings"), entry ("com.spotify.client", "spotify", "spotify"),
+        entry ("org.mozilla.thunderbird", "mozilla", "thunderbird"), entry ("org.telegram.desktop", "telegram", "telegram_desktop"),
+    ]
+
+    tools () = [
+        entry ("com.microsoft.VSCode", "microsoft", "visual_studio_code"), entry ("com.axosoft.gitkraken", "axosoft", "gitkraken_desktop"), entry ("com.docker.docker", "docker", "desktop"),
+        entry ("com.jetbrains.intellij", "jetbrains", "intellij_idea"), entry ("com.jetbrains.intellij.ce", "jetbrains", "intellij_idea"), entry ("org.wireshark.Wireshark", "wireshark", "wireshark"),
+        entry ("com.anthropic.claudefordesktop", "anthropic", "claude_desktop"), entry ("md.obsidian", "obsidian", "obsidian"),
+        entry ("dev.zed.Zed", "zed", "zed"), entry ("com.googlecode.iterm2", "iterm2", "iterm2"),
+    ]
+
+    security () = [
+        entry ("com.bitwarden.desktop", "bitwarden", "bitwarden"), entry ("com.1password.1password", "1password", "1password"), entry ("org.keepassxc.keepassxc", "keepassxc", "keepassxc"),
+        entry ("io.tailscale.ipn.macos", "tailscale", "tailscale"), entry ("io.tailscale.ipn.macsys", "tailscale", "tailscale"), entry ("com.nordvpn.macos", "nordvpn", "nordvpn"),
+    ]
+
+    media () = [
+        entry ("org.videolan.vlc", "videolan", "vlc_media_player"), entry ("org.libreoffice.script", "libreoffice", "libreoffice"), entry ("org.audacityteam.audacity", "audacityteam", "audacity"),
+        entry ("com.TeamViewer.TeamViewer", "teamviewer", "teamviewer"), entry ("org.virtualbox.app.VirtualBox", "oracle", "vm_virtualbox"), entry ("com.vmware.fusion", "vmware", "fusion"),
+    ]
+
+    (** Every reviewed identity. *)
+    export known () = Lists::flatten [apple (), browsers (), communication (), tools (), security (), media ()]
+
+    (** The reviewed identity for `bundle`, or an error when none was reviewed. *)
+    export lookup bundle = Lists::find (known (), \item => item.identityBundle == bundle)
+
+    (** The exact CPE 2.3 name to query for `record`: macOS as an operating system, a reviewed app as an application. *)
+    export cpe record =
+        version = Facts::get (record.facts, "version")
+        match record.evidenceId == AppChecks::system
+            true => Success(value = "cpe:2.3:o:apple:macos:${version}")
+            false => match lookup (Facts::get (record.facts, "bundle"))
+                Success item => Success(value = "cpe:2.3:a:${item.identityVendor}:${item.identityProduct}:${version}")
+                Error problem => Error(message = problem)

@@ -1,0 +1,59 @@
+// [SECURITY-PACKAGES-SOURCES-VENDOR]: source errors/withdrawals cannot hide earlier evidence.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+
+module VendorBoundaryLit
+    export kCve202346218 = "CVE-2023-46218"
+
+(** Check a retained vendor observation through real UI selection/disclosure. *)
+vendorProvenanceCase () =
+    test ("vendor discovery disclosure exposes the source revision and makes no further request", \() =>
+        done = VendorCurlRun::completed (VendorCurlRun::asked (), VendorCurlRun::feed ())
+        selected = VendorCurlRun::selected done
+        opened = CheckProof::open (selected, "observation-detail", ObservationComponent::post)
+        shown = Doc::write (Snap::rendered (opened, "observation-detail"))
+        expect (contains shown "curl vendor advisory feed", true)
+        expect (contains shown "https://curl.se/docs/vuln.json", true)
+        expect (contains shown VendorBoundaryLit::kCve202346218, true)
+        expect (contains shown "2026-04-25T17:48:46.00Z", true)
+        expect (contains shown "downstream patches", true)
+        expect (contains shown "All sources passed", false)
+        expect (contains (Doc::write (Snap::rendered (opened, "sidebar"))) "Packages", false))
+
+(** Missing feed metadata must not be displayed as an executed successful check. *)
+vendorMalformedCase () =
+    test ("malformed vendor metadata remains failed with prior advisory evidence retained", \() =>
+        done = VendorCurlRun::completed (VendorCurlRun::asked (), VendorCurlRun::feed ())
+        malformed = replace (VendorCurlRun::feed ()) "2026-04-25T17:48:46.00Z" "" ?: ""
+        failed = VendorCurlRun::recheck (done, malformed)
+        record = Snap::record (failed, vigil::Packages, 1)
+        expect (Facts::get (record.facts, "vendor.check"), "failed")
+        expect (Facts::get (record.facts, "vendor.cves"), VendorBoundaryLit::kCve202346218)
+        expect (Facts::get (record.facts, "vendor.problem") != "", true)
+        expect (contains record.summary "Retry", true)
+        expect (length (Snap::findings failed), 2)
+        forEachList (Snap::findings failed) (\finding => expect (Doc::text (finding, "status"), "new"))
+        expect (Snap::busy failed, false))
+
+(** Withdrawal/absence changes current source status, not historical observations. *)
+vendorWithdrawalCase () =
+    test ("vendor withdrawals and no matches preserve previous advisory provenance for review", \() =>
+        done = VendorCurlRun::completed (VendorCurlRun::asked (), VendorCurlRun::feed ())
+        entry = VendorCurlRun::entry ("[\"8.4.0\"]", ",\"withdrawn\":\"2026-05-01T00:00:00Z\"")
+        withdrawn = "[${entry}]"
+        after = VendorCurlRun::recheck (done, withdrawn)
+        record = Snap::record (after, vigil::Packages, 1)
+        expect (Facts::get (record.facts, "vendor.check"), "no-upstream-version-match")
+        expect (Facts::get (record.facts, "vendor.cves"), "")
+        expect (Facts::get (record.facts, "vendor.previous.cves"), VendorBoundaryLit::kCve202346218)
+        expect (contains (Facts::get (record.facts, "vendor.previous.revisions")) "2026-04-25", true)
+        expect (Facts::get (record.facts, "package.check"), "unchecked")
+        expect (length (Snap::findings after), 2)
+        forEachList (Snap::findings after) (\finding => expect (Doc::text (finding, "status"), "new")))
+
+vendorBoundarySuite () =
+    vendorProvenanceCase ()
+    vendorMalformedCase ()
+    vendorWithdrawalCase ()

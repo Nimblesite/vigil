@@ -1,0 +1,116 @@
+// [SECURITY-PACKAGES-CHECK]: validate Homebrew's scanner output before assessment.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+(** Strict boundary for user-approved Homebrew vulnerability observations. *)
+module PackageData
+    (** Advisory string arrays are shared by the executed scanner boundaries. *)
+    export strings (doc, key) = Shapes::array (doc, key) && Lists::all (Doc::items (Doc::field (doc, key)), \item => Shapes::kind item == "string")
+
+    (** Bounded identifiers are safe to render and append to the fixed advisory origin. *)
+    export identifier value = contains value "-" && byteLength value > 0 && byteLength value <= 160 && Lists::all (mapList (range (0, byteLength value) |> toList, \index => substring value index (satAdd index 1) ?: "?"), \char => contains "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_." char)
+
+    vulnerability doc = Shapes::texts (doc, ["id", "severity", "summary"]) && identifier (Doc::text (doc, "id")) && strings (doc, "aliases") && strings (doc, "fixed_versions")
+
+    kVulns = "vulnerabilities"
+    kSkipped = "skipped_formulae"
+    kOutdated = "outdated_without_sbom"
+    kUnscanned = "unscanned_formulae"
+    kPkgCheck = "package.check"
+
+    finding doc = Shapes::texts (doc, ["formula", "version"]) && Doc::text (doc, "formula") != "" && Doc::text (doc, "version") != "" && Shapes::array (doc, kVulns) && Shapes::array (doc, "patched") && Lists::all (Doc::items (Doc::field (doc, kVulns)), vulnerability) && Lists::all (Doc::items (Doc::field (doc, "patched")), vulnerability)
+
+    shape doc = Shapes::array (doc, "findings") && Shapes::number (doc, "checked") && Doc::number (doc, "checked") >= 0 && Doc::number (doc, "checked") <= 20000 && Shapes::kind (Doc::field (doc, "complete")) == "bool" && strings (doc, kSkipped) && strings (doc, kOutdated) && Shapes::object (doc, kUnscanned)
+
+    emptyObject value = match value
+        JsonObject members => length members == 0
+        _ => false
+
+    complete doc = Doc::flag (doc, "complete") && length (Doc::items (Doc::field (doc, kSkipped))) == 0 && length (Doc::items (Doc::field (doc, kOutdated))) == 0 && emptyObject (Doc::field (doc, kUnscanned))
+
+    valid doc =
+        found = Doc::items (Doc::field (doc, "findings"))
+        shape doc && length found <= Doc::number (doc, "checked") && Lists::all (found, finding) && Lists::distinct (mapList (found, \item => Doc::text (item, "formula"))) && (Doc::flag (doc, "complete") == false || complete doc)
+
+    (** A bounded, well-shaped scanner report; missing coverage fields are fatal. *)
+    export read text = match byteLength text > 8000000
+        true => Error(message = "Package report exceeds 8 MB; checking is incomplete")
+        false => match jsonDecode text
+            Error _ => Error(message = "Homebrew returned invalid JSON; checking is incomplete")
+            Success doc => Pick::either (valid doc, Success(value = doc), Error(message = "Homebrew report lacks valid identities or coverage; Homebrew 7 with JSON coverage output is required"))
+
+    named (record, name) = name == record.heading || name == "homebrew/core/${record.heading}"
+
+    omitted (doc, record) = Lists::any (Doc::texts (doc, kSkipped), \name => named (record, name)) || Lists::any (Doc::texts (doc, kOutdated), \name => named (record, name)) || Shapes::kind (Doc::field (Doc::field (doc, kUnscanned), record.heading)) != "null" || Shapes::kind (Doc::field (Doc::field (doc, kUnscanned), "homebrew/core/${record.heading}")) != "null"
+
+    same (item, record) = named (record, Doc::text (item, "formula")) && Doc::text (item, "version") == Facts::get (record.facts, "version") && Facts::get (record.facts, "tap") == "homebrew/core"
+
+    uniqueNames records = mapKeys (foldList (records, Map (), \(names, record) => mapSet names record.heading true))
+
+    closed (doc, records, record) = Lists::any (Doc::items (Doc::field (doc, "findings")), \item => named (record, Doc::text (item, "formula"))) == false && complete doc && Doc::number (doc, "checked") == length (uniqueNames records) && Facts::get (record.facts, "tap") == "homebrew/core" && length (filterList (records, \item => item.heading == record.heading)) == 1
+
+    facts (record, status) = Facts::set (Facts::set (Facts::set (Facts::set (Facts::set (record.facts, "package.cves", ""), "package.aliases", ""), "package.source", ""), "package.fixed", ""), kPkgCheck, status)
+
+    identifiers items = Lists::flatten (mapList (items, \item => listPrepend (Doc::texts (item, "aliases")) (Doc::text (item, "id"))))
+
+    patched (doc, record) = match Lists::find (Doc::items (Doc::field (doc, "findings")), \item => same (item, record))
+        Error _ => ""
+        Success item => join (identifiers (Doc::items (Doc::field (item, "patched")))) ", "
+
+    unknown record = record(summary = "Installed ${Facts::get (record.facts, "version")}; this version was not checked. Homebrew skipped it, could not establish installed source, or did not return matching version evidence. Review the check limits; do not treat this package as safe.", facts = facts (record, "unchecked"))
+
+    noMatch record = record(summary = "Installed ${Facts::get (record.facts, "version")}; Homebrew reported no known open vulnerability match. This does not establish safety or cover undisclosed vulnerabilities.", facts = facts (record, "no-known-match"))
+
+    (** Preserve a scanner-reported advisory with its named provider and exact version. *)
+    export reported (record, items, provider) =
+        ids = mapList (items, \item => Doc::text (item, "id"))
+        fixes = join (Lists::flatten (mapList (items, \item => Doc::texts (item, "fixed_versions")))) ", "
+        first = listGet ids 0 ?: ""
+        details = join (mapList (items, \item => "${Doc::text (item, "id")} (${Doc::text (item, "severity")}): ${Doc::text (item, "summary")}")) "; "
+        // [SECURITY-ADVISORIES-KEV]: OSV often keys a finding by its own ID and lists the CVE as an alias.
+        aliases = identifiers items
+        metadata = Facts::set (Facts::set (Facts::set (Facts::set (facts (record, "affected"), "package.cves", join ids ", "), "package.aliases", join aliases ", "), "package.source", "https://osv.dev/vulnerability/${first}"), "package.fixed", fixes)
+        record(summary = "Installed ${Facts::get (record.facts, "version")}. ${provider} reports: ${join aliases ", "}. ${details}. Review applicability and Homebrew updates; this is not evidence of exploitation.", facts = metadata)
+
+    assessed (doc, records, record) = match omitted (doc, record)
+        true => unknown record
+        false => match Lists::find (Doc::items (Doc::field (doc, "findings")), \item => same (item, record))
+            Error _ => Pick::either (closed (doc, records, record), noMatch record, unknown record)
+            Success item => match Doc::items (Doc::field (item, kVulns))
+                [] => Pick::either (complete doc, noMatch record, unknown record)
+                items => reported (record, items, "Homebrew")
+
+    observation (doc, records, record, now) =
+        checked = PackageNvdData::fresh (assessed (doc, records, record))
+        // OSV's own outcome survives later source-coverage limits, which only add missing sources.
+        recorded = Facts::set (Facts::set (checked.facts, "package.checkedAt", toString now), "check.package.database", "OSV (via Homebrew)")
+        checked(observed = now, source = "Homebrew vulns --json / OSV coverage and local receipt", facts = Facts::set (Facts::set (recorded, "package.osv", Facts::get (checked.facts, kPkgCheck)), "package.patched", patched (doc, record)))
+
+    sourceChecked (record, definitions, checks, now) = SourceCoverage::complete (definitions, checks, record.evidenceId, now, Time::days 1)
+
+    sourceProblem outcome = match outcome
+        Success _ => ""
+        Error problem => problem
+
+    limited : Evidence -> Evidence
+    limited record = record(summary = "Installed ${Facts::get (record.facts, "version")}. Homebrew/OSV reported no match; independent advisory matching is incomplete. Review source coverage.", facts = Facts::set (record.facts, kPkgCheck, "unchecked"))
+
+    sourced (record, definitions, checks, now) =
+        outcome = sourceChecked (record, definitions, checks, now)
+        ready = outcome ?: false
+        kept = Pick::either (Facts::get (record.facts, kPkgCheck) == "no-known-match", limited record, record)
+        kept(facts = Facts::set (Facts::set (kept.facts, "package.sources", Pick::either (ready, "complete", "incomplete")), "package.sources.error", sourceProblem outcome))
+
+    (** Attach source receipts to Homebrew observations, never an all-source verdict.
+        Source freshness cannot substitute for independent advisory interpretation. *)
+    export fromSources (doc, inventory, definitions, checks, now) =
+        records = mapList (inventory.records, \record => sourced (observation (doc, inventory.records, record, now), definitions, checks, now))
+        scope = "User-approved Homebrew/OSV observations. Only exact homebrew/core formula/version identities are assessed. Casks, other managers and unresolved mappings remain outside coverage. No matches does not establish safety."
+        missing = " Independent vendor/CNA, GitHub, CVE, NVD, KEV and CERT advisory matching is incomplete. Fresh source metadata is not affected-version evidence. Review original advisories and installed builds; repeating Homebrew or granting permissions cannot add missing adapters."
+        Section(area = Packages, coverage = Partial, reason = "${scope}${missing}", records = records, collected = now)
+
+    (** Homebrew's JSON is one observation; it supplies no independent source proofs. *)
+    export section (doc, inventory, now) = fromSources (doc, inventory, [], [], now)

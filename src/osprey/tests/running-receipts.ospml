@@ -1,0 +1,43 @@
+// [SECURITY-COLLECTORS-IDENTITY-RUNNING]: failed enrichment is not an empty observation.
+namespace vigiltests
+
+import ui::Doc
+import vigil::Facts
+
+(** Drive the real process requests, then finish and inspect the retained snapshot. *)
+module RunningReceipt
+    (** A successful ps snapshot waiting for its actual running-applications request. *)
+    export asked () =
+        waiting = Snap::ran (Mac::apps (Snap::launched ()), "ps", 0, Mac::psLines (), "")
+        expect (Snap::tickets waiting, "scan:1:running")
+        expect (Doc::text (Snap::request waiting, "kind"), "running-applications")
+        waiting
+
+    (** Complete later areas; malformed enrichment must preserve all raw processes. *)
+    export partial (observed, reason) =
+        expect (Snap::summary (observed, vigil::Processes), "partial:3")
+        expect (contains (Snap::reason (observed, vigil::Processes)) reason, true)
+        expect (contains (Snap::reason (observed, vigil::Processes)) "Retry", true)
+        expect (Snap::tickets observed, "scan:1:launch-roots")
+        finished = Mac::network (Mac::packages (Mac::protection (Mac::files (Mac::startup (observed, "/usr/local/bin/agent")))))
+        expect (Snap::busy finished, false)
+        expect (Snap::summary (finished, vigil::Processes), "partial:3")
+        expect (Facts::get ((Snap::record (finished, vigil::Processes, 1)).facts, TestLit::kApplicationstate), "")
+        opened = Snap::chose (finished, "sidebar", 0, "processes")
+        expect (contains (Doc::write (Snap::rendered (opened, TestLit::kInvestigation))) "Choose a check", true)
+        expect (contains (Doc::write (Snap::rendered (opened, "sidebar"))) "Processes", false)
+
+runningReceiptSuite () =
+    test ("running-application transport failure stays partial and retains its recovery reason", \() =>
+        RunningReceipt::partial (Snap::broke (RunningReceipt::asked (), "running", "running lookup permission denied"), "running lookup permission denied"))
+    test ("malformed or ambiguous running-application receipts cannot fabricate observed background state", \() =>
+        invalid = ["{}", "null", "[{}]", "[{\"pid\":500,\"launched\":1792755930.0}]", "[{\"pid\":500,\"launched\":1792755930.0,\"active\":false,\"hidden\":false,\"policy\":\"invented\"}]", "[{\"pid\":500,\"launched\":1792755930.0,\"active\":true,\"hidden\":false,\"policy\":\"regular\"},{\"pid\":500,\"launched\":1792755930.0,\"active\":false,\"hidden\":true,\"policy\":\"regular\"}]"]
+        forEachList invalid (\receipt => RunningReceipt::partial (Snap::done (RunningReceipt::asked (), "running", receipt), "Malformed running-application receipt")))
+    test ("successful empty and integer-timestamp running observations remain valid controls", \() =>
+        empty = Snap::done (RunningReceipt::asked (), "running", "[]")
+        expect (Snap::summary (empty, vigil::Processes), "available:3")
+        expect (Facts::get ((Snap::record (empty, vigil::Processes, 1)).facts, TestLit::kApplicationstate), "")
+        valid = Snap::done (RunningReceipt::asked (), "running", "[{\"pid\":500,\"launched\":1792755930,\"active\":true,\"hidden\":false,\"policy\":\"regular\"}]")
+        expect (Snap::summary (valid, vigil::Processes), "available:3")
+        expect (Facts::get ((Snap::record (valid, vigil::Processes, 1)).facts, TestLit::kApplicationstate), "Frontmost at observation time")
+        expect (Facts::get ((Snap::record (valid, vigil::Processes, 1)).facts, "activationPolicy"), "regular"))

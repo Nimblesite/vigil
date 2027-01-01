@@ -1,0 +1,332 @@
+// Implements [UI-STORE]: Vigil's one centralized store. Each slice has its
+// own type because a slice's type is its signal identity ([UI-SIGNALS]).
+// Evidence sections, archived and imported reports are host-held slices.
+// The credential slice lives only in the in-memory session state.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import ui::Splitters
+
+(** Every control's binding, by the kind of value it delivers ([UI-EVENTS]). Each group is one feature, so every handler matches its group exhaustively. *)
+type Action =
+    Press
+        press : Tap
+    Edit
+        edit : Input
+    Turn
+        turn : Switch
+    Size
+        size : Column
+
+type Tap =
+    Collecting
+        collecting : Collection
+    Deciding
+        deciding : Decision
+    Using
+        using : Tool
+    Demoing
+        demoing : DemoTap
+
+type Collection = Refresh | Stop | ChooseFolder | ObserveNetwork | DownloadCatalog | CheckPackages | CheckNpmPackages | ContinuePackageCve | CheckApps | ImportCatalog | ExportReport | Inspect | RevealRecord | OpenRecord | OpenSettings | DismissAlert
+
+type Decision = Acknowledge | Investigate | Suppress | Reopen
+
+type Tool =
+    ChooseFingerprint
+    RecordBaseline
+    ImportModels
+    Ask
+    CancelAsk
+    ImportReport
+    BackToSnapshot
+    OpenWarningAI
+        aiArea : Area
+        aiEvidence : Evidence
+        aiClaude : bool
+
+type DemoTap = DemoSave | DemoClear | DemoReveal
+
+(** Text and choices: both deliver a string. *)
+type Input =
+    Moving
+        moving : Navigation
+    Configuring
+        configuring : Setting
+
+(** `Navigate` takes a page key or, from the Mac sidebar, an evidence area's key. *)
+type Navigation = Navigate | PickRecord | Filter | PickFinding | ReviewNote | PickSnapshot | PickAttention
+
+type Setting = PickModel | Bearer | Question | DemoCoverage | DemoNote | PickDemoFinding | PickImported
+
+type Switch = Consent | ReviewOnly | ScopeLimits | EnableAssistant | Approve | DemoAlerts | CheckDetailsOpen | WarningAIOpen
+
+(** A column whose splitter the person drags ([UI-COMPONENTS-SPLITTER]): every inspector beside a list shares one width, and the history's snapshot list has its own. *)
+type Column = InspectorColumn | SnapshotColumn
+
+(** Bindings as views write them: `Acts::collect Refresh`. *)
+module Acts
+    (** Binds a collection button. *)
+    export collect action = Press(press = Collecting(collecting = action))
+
+    (** Binds a review decision button. *)
+    export decide action = Press(press = Deciding(deciding = action))
+
+    (** Binds a tool button: fingerprints, model import, the assistant and report import. *)
+    export tool action = Press(press = Using(using = action))
+
+    (** Binds a design library demonstration button. *)
+    export demo action = Press(press = Demoing(demoing = action))
+
+    (** Binds a navigation text or choice. *)
+    export move action = Edit(edit = Moving(moving = action))
+
+    (** Binds a settings text or choice. *)
+    export set action = Edit(edit = Configuring(configuring = action))
+
+    (** Binds a switch. *)
+    export turn action = Turn(turn = action)
+
+    (** Binds the splitter beside `column` ([UI-COMPONENTS-SPLITTER]). *)
+    export size column = Size(size = column)
+
+(** Where the person is: the selected tab, the host platform (`macos` or `ios`), which chooses the tab set, and whether `--studio` opened the design library instead. *)
+type Route =
+    tab : string
+    platform : string
+    studio : bool
+
+type Focus =
+    focusArea : Area
+    picked : string
+
+(** The host's UTC offset in seconds, so times read in local time. *)
+type Clock =
+    offset : int
+
+type Query =
+    queryText : string
+    reviewOnly : bool
+    scopeOpen : bool
+    checksOpen : bool
+    warningAIOpen : bool
+    consent : bool
+
+(** `alerts` queues problems to show, oldest first. *)
+type Activity =
+    busy : bool
+    progress : string
+    alerts : List<string>
+    differences : int
+
+type Scan =
+    generation : int
+    queue : List<Area>
+    inflight : string
+    bulkKind : BulkKind
+    bulkPaths : List<string>
+    bulkSlice : string
+    folder : string
+    carry : List<string>
+    partial : List<Evidence>
+    issues : List<string>
+    inspecting : string
+
+type Review =
+    findings : List<Finding>
+    chosenFinding : string
+    reviewNote : string
+    findingsReady : bool
+    findingsProblem : string
+
+type Archive =
+    snapshots : List<Snapshot>
+    openedSnapshot : string
+    archiveFailure : string
+
+type Prints =
+    baselines : List<Baseline>
+    observedPrint : List<Baseline>
+    comparedPrint : List<Baseline>
+    printMessage : string
+    printBusy : bool
+
+type Assistant =
+    aiEnabled : bool
+    approved : bool
+    bearer : string
+    question : string
+    replyText : string
+    aiFailure : string
+    configs : List<AgentConfig>
+    chosenConfig : string
+    asking : string
+
+type Demo =
+    demoCoverage : string
+    demoNote : string
+    demoAlerts : bool
+    demoSaved : bool
+    demoRevealed : bool
+    demoFinding : string
+
+(** Splitter widths in points, within `Splitters` limits ([UI-COMPONENTS-SPLITTER]). *)
+type Columns =
+    inspectorWidth : int
+    snapshotWidth : int
+
+type Phone =
+    importFailure : string
+    importPick : string
+
+type Store =
+    route : Route
+    focus : Focus
+    query : Query
+    activity : Activity
+    scan : Scan
+    review : Review
+    archive : Archive
+    prints : Prints
+    assistant : Assistant
+    demo : Demo
+    phone : Phone
+    clock : Clock
+    columns : Columns
+
+(** The store and slices as a session starts. *)
+module Initial
+    (** The assistant as it starts: off, unapproved, with no token, question, reply or models ([AGENT-CHOICE]). *)
+    export assistant () = Assistant(aiEnabled = false, approved = false, bearer = "", question = "", replyText = "", aiFailure = "", configs = [], chosenConfig = "", asking = "")
+
+    (** The scan state before any scan: nothing queued, in flight or carried. *)
+    export scan () = Scan(generation = 0, queue = [], inflight = "", bulkKind = NoBulk, bulkPaths = [], bulkSlice = "", folder = "", carry = [], partial = [], issues = [], inspecting = "")
+
+    // `--page <key>` opens a Mac page or evidence area at launch, as choosing it in the sidebar would ([UI-HOST]).
+    requested arguments =
+        at = Lists::position (arguments, \argument => argument == "--page")
+        match at < 0
+            true => ""
+            false => listGet arguments (satAdd at 1) ?: ""
+
+    page (context, key) = match context.platform == "ios"
+        true => "investigation"
+        false => match Areas::named key
+            Success _ => "investigation"
+            Error _ => Pick::either (Lists::any (Sidebar::pages (), \known => known == key), key, "attention")
+
+    (** The store at launch for the host `context`: the page `--page` names, the platform, whether `--studio` opened the design library, and every other slice empty. *)
+    export store context = Store(
+        route = Route(tab = page (context, requested context.arguments), platform = context.platform, studio = Lists::any (context.arguments, \argument => argument == "--studio")),
+        focus = Focus(focusArea = Areas::named (requested context.arguments) ?: Apps, picked = ""),
+        query = Query(queryText = "", reviewOnly = false, scopeOpen = false, checksOpen = false, warningAIOpen = false, consent = false),
+        activity = Activity(busy = false, progress = "Ready to scan", alerts = [], differences = 0),
+        scan = scan (),
+        review = Review(findings = [], chosenFinding = "", reviewNote = "", findingsReady = false, findingsProblem = ""),
+        archive = Archive(snapshots = [], openedSnapshot = "", archiveFailure = ""),
+        prints = Prints(baselines = [], observedPrint = [], comparedPrint = [], printMessage = "Choose a local configuration file to calculate SHA-256. Recording the first observation does not prove the file is clean.", printBusy = false),
+        assistant = assistant (),
+        demo = Demo(demoCoverage = "partial", demoNote = "", demoAlerts = true, demoSaved = false, demoRevealed = false, demoFinding = "capture"),
+        phone = Phone(importFailure = "", importPick = ""),
+        clock = Clock(offset = context.offset),
+        columns = Columns(inspectorWidth = Splitters::initial, snapshotWidth = Splitters::initial),
+    )
+
+(** Each slice in its stored form. Small slices round-trip through the host as opaque state between events. *)
+module Slices
+    texts values = Doc::strings values
+
+    (** The route slice in its stored form. *)
+    export route item = JsonObject [Doc::str ("tab", item.tab), Doc::str ("platform", item.platform), Doc::bit ("studio", item.studio)]
+
+    (** The focus slice in its stored form. *)
+    export focus item = JsonObject [Doc::str ("area", Areas::key item.focusArea), Doc::str ("picked", item.picked)]
+
+    (** The query slice in its stored form. *)
+    export query item = JsonObject [Doc::str ("text", item.queryText), Doc::bit ("reviewOnly", item.reviewOnly), Doc::bit ("scopeOpen", item.scopeOpen), Doc::bit ("checksOpen", item.checksOpen), Doc::bit ("warningAIOpen", item.warningAIOpen), Doc::bit ("consent", item.consent)]
+
+    (** The activity slice in its stored form. *)
+    export activity item = JsonObject [Doc::bit ("busy", item.busy), Doc::str ("progress", item.progress), JsonMember "alerts" (Doc::strings item.alerts), Doc::num ("differences", item.differences)]
+
+    (** The scan slice in its stored form, with any partial records. *)
+    export scan item = JsonObject [
+        Doc::num ("generation", item.generation), JsonMember "queue" (texts (mapList (item.queue, \area => Areas::key area))),
+        Doc::str ("inflight", item.inflight), Doc::str ("folder", item.folder), JsonMember "carry" (texts item.carry),
+        Doc::str ("bulkKind", BulkReceipts::key item.bulkKind), JsonMember "bulkPaths" (texts item.bulkPaths), Doc::str ("bulkSlice", item.bulkSlice),
+        JsonMember "partial" (JsonArray (mapList (item.partial, \record => Codec::evidence record))), JsonMember "issues" (texts item.issues),
+        Doc::str ("inspecting", item.inspecting),
+    ]
+
+    (** The review slice in its stored form, with every finding. *)
+    export review item = JsonObject [JsonMember "findings" (Codec::findings item.findings), Doc::str ("chosen", item.chosenFinding), Doc::str ("note", item.reviewNote), Doc::bit ("loaded", item.findingsReady), Doc::str ("loadProblem", item.findingsProblem)]
+
+    snapshot item = JsonObject [Doc::str ("name", item.snapshotName), Doc::num ("created", item.created)]
+
+    (** The archive slice in its stored form. *)
+    export archive item = JsonObject [JsonMember "snapshots" (JsonArray (mapList (item.snapshots, \entry => snapshot entry))), Doc::str ("opened", item.openedSnapshot), Doc::str ("failure", item.archiveFailure)]
+
+    (** The fingerprint slice in its stored form. *)
+    export prints item = JsonObject [JsonMember "baselines" (Codec::baselines item.baselines), JsonMember "observed" (Codec::baselines item.observedPrint), JsonMember "compared" (Codec::baselines item.comparedPrint), Doc::str ("message", item.printMessage), Doc::bit ("busy", item.printBusy)]
+
+    config item = JsonObject [Doc::str ("name", item.configName), Doc::str ("provider", item.provider), Doc::str ("model", item.model), Doc::str ("configID", item.configId), Doc::str ("contractHash", item.contractHash)]
+
+    (** The assistant slice in its stored form. It holds the session's token only in the in-memory session state, never in the private store ([AGENT-CLIENT]). *)
+    export assistant item = JsonObject [
+        Doc::bit ("enabled", item.aiEnabled), Doc::bit ("approved", item.approved), Doc::str ("bearer", item.bearer), Doc::str ("question", item.question),
+        Doc::str ("reply", item.replyText), Doc::str ("failure", item.aiFailure), JsonMember "configs" (JsonArray (mapList (item.configs, \entry => config entry))),
+        Doc::str ("chosen", item.chosenConfig), Doc::str ("asking", item.asking),
+    ]
+
+    (** The design library slice in its stored form. *)
+    export demo item = JsonObject [Doc::str ("coverage", item.demoCoverage), Doc::str ("note", item.demoNote), Doc::bit ("alerts", item.demoAlerts), Doc::bit ("saved", item.demoSaved), Doc::bit ("revealed", item.demoRevealed), Doc::str ("finding", item.demoFinding)]
+
+    (** The iPhone import slice in its stored form. *)
+    export phone item = JsonObject [Doc::str ("failure", item.importFailure), Doc::str ("pick", item.importPick)]
+
+    (** The clock slice in its stored form. *)
+    export clock item = JsonObject [Doc::num ("offset", item.offset)]
+
+    (** The splitter widths in their stored form ([UI-COMPONENTS-SPLITTER]). *)
+    export columns item = JsonObject [Doc::num ("inspector", item.inspectorWidth), Doc::num ("snapshots", item.snapshotWidth)]
+
+    (** The whole store as the opaque state the host returns with the next event. *)
+    export save store = JsonObject [
+        JsonMember "route" (route store.route), JsonMember "focus" (focus store.focus), JsonMember "query" (query store.query),
+        JsonMember "activity" (activity store.activity), JsonMember "scan" (scan store.scan), JsonMember "review" (review store.review),
+        JsonMember "archive" (archive store.archive), JsonMember "prints" (prints store.prints), JsonMember "assistant" (assistant store.assistant),
+        JsonMember "demo" (demo store.demo), JsonMember "phone" (phone store.phone), JsonMember "clock" (clock store.clock),
+        JsonMember "columns" (columns store.columns),
+    ]
+
+(** The store from the opaque state the host returns. *)
+module Restore
+    areas doc = mapList (Doc::texts (doc, "queue"), \key => Areas::named key ?: Apps)
+
+    scan doc = Scan(generation = Doc::number (doc, "generation"), queue = areas doc, inflight = Doc::text (doc, "inflight"), bulkKind = BulkReceipts::named (Doc::text (doc, "bulkKind")), bulkPaths = Doc::texts (doc, "bulkPaths"), bulkSlice = Doc::text (doc, "bulkSlice"), folder = Doc::text (doc, "folder"), carry = Doc::texts (doc, "carry"), partial = mapList (Doc::items (Doc::field (doc, "partial")), \item => Codec::readEvidence item), issues = Doc::texts (doc, "issues"), inspecting = Doc::text (doc, "inspecting"))
+
+    snapshot doc = Snapshot(snapshotName = Doc::text (doc, "name"), created = Doc::number (doc, "created"))
+
+    assistant doc = Assistant(aiEnabled = Doc::flag (doc, "enabled"), approved = Doc::flag (doc, "approved"), bearer = Doc::text (doc, "bearer"), question = Doc::text (doc, "question"), replyText = Doc::text (doc, "reply"), aiFailure = Doc::text (doc, "failure"), configs = mapList (Doc::items (Doc::field (doc, "configs")), \item => Agent::config item), chosenConfig = Doc::text (doc, "chosen"), asking = Doc::text (doc, "asking"))
+
+    demo doc = Demo(demoCoverage = Doc::text (doc, "coverage"), demoNote = Doc::text (doc, "note"), demoAlerts = Doc::flag (doc, "alerts"), demoSaved = Doc::flag (doc, "saved"), demoRevealed = Doc::flag (doc, "revealed"), demoFinding = Doc::text (doc, "finding"))
+
+    part (doc, key) = Doc::field (doc, key)
+
+    (** The store from the state the host returned; absent members read as empty. *)
+    export store doc = Store(
+        route = Route(tab = Doc::text (part (doc, "route"), "tab"), platform = Doc::text (part (doc, "route"), "platform"), studio = Doc::flag (part (doc, "route"), "studio")),
+        focus = Focus(focusArea = Areas::named (Doc::text (part (doc, "focus"), "area")) ?: Apps, picked = Doc::text (part (doc, "focus"), "picked")),
+        query = Query(queryText = Doc::text (part (doc, "query"), "text"), reviewOnly = Doc::flag (part (doc, "query"), "reviewOnly"), scopeOpen = Doc::flag (part (doc, "query"), "scopeOpen"), checksOpen = Doc::flag (part (doc, "query"), "checksOpen"), warningAIOpen = Doc::flag (part (doc, "query"), "warningAIOpen"), consent = Doc::flag (part (doc, "query"), "consent")),
+        activity = Activity(busy = Doc::flag (part (doc, "activity"), "busy"), progress = Doc::text (part (doc, "activity"), "progress"), alerts = Doc::texts (part (doc, "activity"), "alerts"), differences = Doc::number (part (doc, "activity"), "differences")),
+        scan = scan (part (doc, "scan")),
+        review = Review(findings = Codec::readFindings (Doc::field (part (doc, "review"), "findings")), chosenFinding = Doc::text (part (doc, "review"), "chosen"), reviewNote = Doc::text (part (doc, "review"), "note"), findingsReady = Doc::flag (part (doc, "review"), "loaded"), findingsProblem = Doc::text (part (doc, "review"), "loadProblem")),
+        archive = Archive(snapshots = mapList (Doc::items (Doc::field (part (doc, "archive"), "snapshots")), \item => snapshot item), openedSnapshot = Doc::text (part (doc, "archive"), "opened"), archiveFailure = Doc::text (part (doc, "archive"), "failure")),
+        prints = Prints(baselines = Codec::readBaselines (Doc::field (part (doc, "prints"), "baselines")), observedPrint = Codec::readBaselines (Doc::field (part (doc, "prints"), "observed")), comparedPrint = Codec::readBaselines (Doc::field (part (doc, "prints"), "compared")), printMessage = Doc::text (part (doc, "prints"), "message"), printBusy = Doc::flag (part (doc, "prints"), "busy")),
+        assistant = assistant (part (doc, "assistant")),
+        demo = demo (part (doc, "demo")),
+        phone = Phone(importFailure = Doc::text (part (doc, "phone"), "failure"), importPick = Doc::text (part (doc, "phone"), "pick")),
+        clock = Clock(offset = Doc::number (part (doc, "clock"), "offset")),
+        columns = Columns(inspectorWidth = Doc::number (part (doc, "columns"), "inspector"), snapshotWidth = Doc::number (part (doc, "columns"), "snapshots")),
+    )

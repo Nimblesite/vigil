@@ -1,0 +1,88 @@
+// [SECURITY-EVIDENCE-STORED-FINDINGS-RECOVERY] A scan cannot repair unreadable history.
+namespace vigiltests
+
+import ui::Doc
+import ui::Requests
+import vigil::Regions
+
+module SavedFindingsNoClobberLit
+    export kFindingsJson = "findings.json"
+
+(** Complete actual collection stages before asserting whether findings storage may be written. *)
+module SavedFindingsNoClobber
+    opened text = Snap::openWith (Drive::launch ("macos", 0, "[]"), [Requests::write ("saved/findings", text)], Regions::render)
+
+    scanned loaded =
+        baselines = Snap::step (loaded, Drive::completed (TestLit::kLoadBaselines, TestLit::kFoundFalse))
+        expect (Snap::tickets baselines, TestLit::kLoadHistory)
+        history = Snap::step (baselines, Drive::completed (TestLit::kLoadHistory, "{\"names\":[]}"))
+        expect (Snap::tickets history, "load:latest")
+        started = Snap::step (history, Drive::completed ("load:latest", TestLit::kFoundFalse))
+        expect (Snap::busy started, true)
+        finished = Mac::snapshot (started, "/Users/test/.hidden/agent")
+        expect (Snap::busy finished, false)
+        expect (contains (Snap::tickets finished) "save:latest", true)
+        expect (Snap::held (finished, "out/latest") != "", true)
+        expect (length (Snap::findings finished) > 0, true)
+        finished
+
+    protected loaded =
+        finished = scanned loaded
+        expect (contains (Snap::alerts finished) SavedFindingsNoClobberLit::kFindingsJson, true)
+        expect (contains (Snap::tickets finished) "save:findings", false)
+        expect (Snap::held (finished, TestLit::kOutFindings), "")
+        review = Snap::chose (finished, "sidebar", 0, "review")
+        expect (Doc::text (Doc::field (Snap::store review, "route"), "tab"), "review")
+        expect (contains (Snap::alerts review) SavedFindingsNoClobberLit::kFindingsJson, true)
+        expect (Snap::held (review, TestLit::kOutFindings), "")
+
+    (** Neither a failed read nor corrupt bytes permit an automatic scan to overwrite the saved file. *)
+    export rejected () =
+        failed = Snap::step (opened "", Drive::failed (TestLit::kLoadFindings, "Synthetic read permission denied"))
+        protected failed
+        corrupt = Snap::step (opened "not JSON", Drive::completed (TestLit::kLoadFindings, TestLit::kFoundTrue))
+        protected corrupt
+
+    (** Confirmed absent and valid empty files still allow ordinary snapshot persistence. *)
+    export accepted () =
+        forEachList [TestLit::kFoundFalse, TestLit::kFoundTrue] (\result =>
+            loaded = Snap::step (opened "[]", Drive::completed (TestLit::kLoadFindings, result))
+            finished = scanned loaded
+            expect (contains (Snap::alerts finished) SavedFindingsNoClobberLit::kFindingsJson, false)
+            expect (contains (Snap::tickets finished) "save:findings", true)
+            expect (Snap::held (finished, TestLit::kOutFindings) != "", true))
+
+    (** Only explicit boolean absence can permit replacing a saved findings file. *)
+    export unknown () =
+        forEachList ["{}", "{\"found\":null}", "{\"found\":\"false\"}"] (\result =>
+            loaded = Snap::step (opened "not JSON", Drive::completed (TestLit::kLoadFindings, result))
+            expect (Snap::held (loaded, "saved/findings"), "not JSON")
+            protected loaded)
+
+    other result =
+        first = Snap::step (opened "[]", Drive::completed (TestLit::kLoadFindings, TestLit::kFoundTrue))
+        expect (Snap::tickets first, TestLit::kLoadBaselines)
+        baseline = Snap::step (first, Drive::completed (TestLit::kLoadBaselines, result))
+        expect (Snap::tickets baseline, TestLit::kLoadHistory)
+        expect (contains (Snap::alerts baseline) "baselines.json", true)
+        expect (contains (Snap::alerts baseline) "Reopen Vigil to retry", true)
+        ready = Snap::step (first, Drive::completed (TestLit::kLoadBaselines, TestLit::kFoundFalse))
+        history = Snap::step (ready, Drive::completed (TestLit::kLoadHistory, "{\"names\":[]}"))
+        expect (Snap::tickets history, "load:latest")
+        latest = Snap::step (history, Drive::completed ("load:latest", result))
+        expect (Snap::busy latest, true)
+        expect (contains (Snap::alerts latest) "latest.json", true)
+        review = Snap::chose (latest, "sidebar", 0, "review")
+        expect (Doc::text (Doc::field (Snap::store review, "route"), "tab"), "review")
+        expect (contains (Snap::alerts review) "latest.json", true)
+
+    (** [SECURITY-EVIDENCE-STORED-RECOVERY] Every startup file read distinguishes unknown from confirmed absence. *)
+    export otherUnknown () = forEachList ["{}", "{\"found\":null}", "{\"found\":\"false\"}"] other
+
+savedFindingsNoClobberSuite () =
+    test ("completed automatic scans preserve failed or corrupt saved findings for recovery", \() => SavedFindingsNoClobber::rejected ())
+    test ("completed automatic scans persist after confirmed missing or valid saved findings", \() => SavedFindingsNoClobber::accepted ())
+
+savedFindingsUnknownLoadSuite () =
+    test ("malformed storage-read outcomes cannot confirm absence or unlock findings writes", \() => SavedFindingsNoClobber::unknown ())
+    test ("malformed baseline and latest-snapshot outcomes report their failed read targets", \() => SavedFindingsNoClobber::otherUnknown ())

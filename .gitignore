@@ -1,0 +1,22 @@
+.build/
+target/
+.osprey/
+.swiftpm/
+.DS_Store
+__pycache__/
+.deslop/
+.too_many_cooks/
+*.log
+src/swift/Sources/OspreyApp/include/libOspreyApp.h
+
+# Local credentials and private investigation material
+.env
+.env.*
+*.local
+*.secret
+*.pem
+*.key
+!*.pub.key
+/reports/
+/exports/
+.commandtree/

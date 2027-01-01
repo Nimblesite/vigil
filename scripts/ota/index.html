@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Vigil</title>
+<!-- Colours mirror src/osprey/src/theme.ospml: canvas, surface, primary, secondary, accent and line. -->
+<style>
+:root { --canvas: #F5F5F0; --surface: #FFFFFF; --primary: #1A2922; --secondary: #58665D; --accent: #365D39; --line: #C6CFC4; --on-accent: #FFFFFF; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --canvas: #101715; --surface: #19221F; --primary: #EDF2E9; --secondary: #AFBDB2; --accent: #B7D9A4; --line: #3E5045; --on-accent: #101715; } }
+body { margin: 0; background: var(--canvas); color: var(--primary); font: 17px/1.5 -apple-system, system-ui, sans-serif; }
+main { max-width: 560px; margin: 0 auto; padding: 32px 16px 48px; }
+header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+header img { width: 64px; height: 64px; border-radius: 14px; }
+h1 { margin: 0; font: 600 28px/1.2 Georgia, serif; }
+p, li { color: var(--secondary); }
+header p { margin: 4px 0 0; font-size: 15px; }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; margin-bottom: 16px; }
+h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--primary); }
+ol { margin: 12px 0 0; padding-left: 20px; }
+a.button { display: block; min-height: 44px; box-sizing: border-box; padding: 12px; border-radius: 10px; text-align: center; font-weight: 600; text-decoration: none; background: var(--accent); color: var(--on-accent); }
+a.button.plain { background: none; color: var(--primary); border: 1px solid var(--line); }
+strong { color: var(--primary); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon-512.png" alt="">
+    <div>
+      <h1>Install Vigil</h1>
+      <p>Development build @VERSION@ (@BUILD@), served from @HOST@</p>
+    </div>
+  </header>
+  <section>
+    <h2>Once: trust this Mac</h2>
+    <p>iOS installs only over HTTPS. This Mac signs its own certificate with an authority limited to <strong>.local</strong> names and private network addresses.</p>
+    <a class="button plain" href="vigil-authority.mobileconfig">Download the profile</a>
+    <ol>
+      <li>Tap <strong>Allow</strong>. Within eight minutes, open <strong>Settings › General › VPN &amp; Device Management</strong>, choose <strong>Vigil local install authority</strong> under Downloaded Profile, and install it.</li>
+      <li>Open <strong>Settings › General › About › Certificate Trust Settings</strong> and turn on <strong>Vigil local install authority</strong>.</li>
+      <li>Development builds need <strong>Settings › Privacy &amp; Security › Developer Mode</strong> turned on.</li>
+    </ol>
+  </section>
+  <section>
+    <h2>Install</h2>
+    <p>Installs or updates Vigil on this iPhone. The phone must be listed in the signing profile.</p>
+    <a class="button" href="itms-services://?action=download-manifest&amp;url=https://@HOST@:8443/manifest.plist">Install Vigil</a>
+  </section>
+</main>
+</body>
+</html>

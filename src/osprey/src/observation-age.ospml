@@ -1,0 +1,10 @@
+// [SECURITY-ADVISORIES-KEV-FRESHNESS] [SECURITY-PACKAGES-SOURCES-NVD-FRESHNESS]
+namespace vigil
+
+(** Original installed-version observations expire independently of source request outcomes. *)
+module ObservationAge
+    (** Missing, future and older-than-one-day version observations cannot support current checks. *)
+    export current : (Evidence, int) -> bool
+    current (record, now) =
+        observed = parseInt (Facts::get (record.facts, "version.observedAt")) ?: 0
+        observed > 0 && observed <= now && satSub now observed <= Time::days 1

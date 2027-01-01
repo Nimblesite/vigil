@@ -1,0 +1,142 @@
+// Implements [PLATFORM-IOS] and [SECURITY-VERIFICATION]: the iPhone edition
+// never observes the device it runs on; it imports a Mac evidence report and
+// reviews it. Positive, cancelled, denied, malformed and unsupported imports
+// are driven through the real start/dispatch path with fixture host slices.
+namespace vigiltests
+
+import ui::Doc
+import ui::Pick
+import vigil::Codec
+
+module PhoneLit
+    export kImageTextText = "image,text,text,button"
+
+(** A two-area Mac report as the Mac exports it, and the iPhone envelopes around importing it. *)
+module Reported
+    (** The report's JSON text: one hidden Startup item and one macOS setting, each area within fixture limits. *)
+    export text () = Doc::write (Codec::report (10, [Flags::section (vigil::Startup, vigil::Partial, [Flags::record ("agent", vigil::HiddenStartup)]), Flags::section (vigil::Protection, vigil::Available, [Flags::record ("setting", vigil::Information)])]))
+
+    (** The host-held slices once a file holding `report` was chosen: the picked file under `work/import`, and the kept report under `imported`. *)
+    export held (report, key) = Pick::either (key == "work/import" || key == "imported", report, "")
+
+    (** The iPhone's first envelope after the import action was tapped. *)
+    export asked () = Drive::post (Drive::started "ios", Drive::tap ("phone", 1, 0))
+
+    (** The envelope after the host reported a chosen file holding `report`. *)
+    export chosen (envelope, report) = Drive::deliver (envelope, Drive::completed ("import", "{\"path\":\"/Users/test/Vigil evidence.json\",\"cancelled\":false}"), \key => held (report, key))
+
+    (** The intro section of the phone page. *)
+    export intro envelope = Drive::at (envelope, "phone", [0])
+
+    (** The failure the intro shows after its import action, or "" when it shows none. *)
+    export failure envelope = Shown::text (intro envelope, 4)
+
+    (** The count of the phone page's children: the intro and one section per shown report part. *)
+    export parts envelope = length (Doc::items (Doc::field (Drive::node (envelope, "phone"), "children")))
+
+    (** The keys of a tabs node's tabs, or of a rows node's rows, joined by commas. *)
+    export keysOf (node, field) = join (mapList (Doc::items (Doc::field (node, field)), \item => Doc::text (item, "key"))) ","
+
+(** The iPhone edition's cases: an import-only investigation, the report it imports and the tabs it switches between ([PLATFORM-IOS]). *)
+phoneSuite () =
+    // [PLATFORM-IOS] [UI-HOST]: tabs instead of a sidebar, one import action, and no collection of the device.
+    test ("the iPhone opens on an import-only investigation with tabs and starts no collection", \() =>
+        first = Drive::started "ios"
+        expect (Drive::keys first, "alert,assistant,phone,root")
+        expect (Drive::tickets first, TestLit::kLoadFindings)
+        tabs = Drive::at (first, "root", [0])
+        expect (Doc::text (tabs, "kind"), "tabs")
+        expect (Doc::text (tabs, "selected"), TestLit::kInvestigation)
+        expect (Reported::keysOf (tabs, "tabs"), "investigation,assistant")
+        expect (Doc::text (Drive::node (first, "phone"), "kind"), "screen")
+        expect (Reported::parts first, 1)
+        intro = Reported::intro first
+        expect (Shown::kinds intro, PhoneLit::kImageTextText)
+        expect (Shown::text (intro, 1), "iPhone investigation")
+        expect (contains (Shown::text (intro, 2)) "Imported evidence is historical and unverified", true)
+        expect (contains (Shown::text (intro, 2)) "No live protection or synchronization is active", false)
+        expect (Doc::text (Shown::part (intro, 3), "label"), "Import evidence report")
+        expect (Doc::number (Shown::part (intro, 3), "event"), 0))
+
+    // [PLATFORM-IOS]: the launch chain loads what the phone saved and then stops; only the Mac collects at launch.
+    test ("the iPhone's launch chain ends without collecting", \() =>
+        first = Drive::started "ios"
+        second = Drive::post (first, Drive::completed (TestLit::kLoadFindings, TestLit::kFoundFalse))
+        third = Drive::post (second, Drive::completed (TestLit::kLoadBaselines, TestLit::kFoundFalse))
+        fourth = Drive::post (third, Drive::completed (TestLit::kLoadHistory, "{\"names\":[]}"))
+        expect (Drive::tickets fourth, "load:latest")
+        fifth = Drive::post (fourth, Drive::completed ("load:latest", TestLit::kFoundFalse))
+        expect (Drive::tickets fifth, "")
+        expect (Doc::flag (Doc::field (Drive::store fifth, "activity"), "busy"), false)
+        expect (Doc::number (Doc::field (Drive::store fifth, "scan"), "generation"), 0))
+
+    // [PLATFORM-IOS] [SECURITY-COLLECTORS]: the import is a bounded JSON file the person chooses; its areas appear with their
+    // stated limits, and a chosen record shows its evidence.
+    test ("importing a Mac report shows its areas and a chosen record's evidence", \() =>
+        asked = Reported::asked ()
+        expect (Drive::tickets asked, "import")
+        request = listGet (Doc::items (Doc::field (asked, "requests"))) 0 ?: JsonNull
+        expect (Doc::text (request, "kind"), "choose-file")
+        expect (Doc::number (request, "limit"), 8000000)
+        expect (Doc::text (request, "slice"), "work/import")
+        expect (join (Doc::texts (request, "types")) ",", "json")
+        shown = Reported::chosen (asked, Reported::text ())
+        expect (Drive::keys shown, "phone")
+        expect (Reported::parts shown, 3)
+        expect (Shown::kinds (Reported::intro shown), PhoneLit::kImageTextText)
+        startup = Drive::at (shown, "phone", [1])
+        expect (Doc::text (startup, "title"), "Startup")
+        expect (Doc::text (startup, "footer"), "fixture limits")
+        expect (Shown::kinds startup, "text,rows")
+        expect (contains (Shown::text (startup, 0)) "Imported snapshot", true)
+        rows = Shown::part (startup, 1)
+        expect (Reported::keysOf (rows, "rows"), TestLit::kStartupAgent)
+        expect (Doc::number (rows, "event"), 1)
+        expect (Doc::text (Drive::at (shown, "phone", [2]), "title"), "macOS settings")
+        picked = Drive::deliver (shown, Drive::chose ("phone", Drive::revision (shown, "phone"), 1, TestLit::kStartupAgent), \key => Reported::held (Reported::text (), key))
+        expect (Doc::text (Doc::field (Drive::store picked, "phone"), "pick"), TestLit::kStartupAgent)
+        expect (Reported::parts picked, 4)
+        detail = Drive::at (picked, "phone", [1])
+        expect (Doc::text (detail, "title"), "agent")
+        expect (Shown::kinds detail, "text,pair,pair,pair,disclosure")
+        expect (Doc::text (Shown::part (detail, 1), "label"), "Source")
+        expect (Doc::text (Shown::part (detail, 3), "value"), "/agent")
+        expect (Doc::text (Shown::part (Drive::at (picked, "phone", [2]), 1), "selected"), TestLit::kStartupAgent))
+
+    // [SECURITY-VERIFICATION]: cancelled, denied, malformed and unsupported imports change no evidence and say why; a later
+    // import clears the failure.
+    test ("a cancelled, failed or invalid import keeps the page and says why, and a later import clears it", \() =>
+        asked = Reported::asked ()
+        cancelled = Drive::post (asked, Drive::completed ("import", "{\"path\":\"\",\"cancelled\":true}"))
+        expect (Drive::keys cancelled, "")
+        denied = Drive::post (asked, Drive::failed ("import", "The document picker is unavailable"))
+        expect (Drive::keys denied, "phone")
+        expect (Shown::kinds (Reported::intro denied), "image,text,text,button,text")
+        expect (Reported::failure denied, "The document picker is unavailable")
+        expect (Doc::text (Shown::part (Reported::intro denied, 4), "tone"), "danger")
+        expect (Reported::failure (Reported::chosen (asked, "nope")), "The evidence file is not valid JSON")
+        unsupported = Reported::chosen (asked, "{\"schema\":2,\"created\":1,\"sections\":[]}")
+        expect (Reported::failure unsupported, "Unsupported evidence schema")
+        expect (Reported::parts unsupported, 1)
+        missing = Reported::chosen (asked, "{\"schema\":1,\"created\":1,\"sections\":[{\"category\":\"startup\",\"state\":\"available\",\"reason\":\"\",\"observed\":1,\"records\":[{\"id\":\"a\"}]}]}")
+        expect (Reported::failure missing, "Evidence record is missing a required field")
+        again = Drive::post (denied, Drive::tap ("phone", Drive::revision (denied, "phone"), 0))
+        expect (Drive::tickets again, "import")
+        cleared = Reported::chosen (again, Reported::text ())
+        expect (Shown::kinds (Reported::intro cleared), PhoneLit::kImageTextText)
+        expect (Doc::text (Doc::field (Drive::store cleared, "phone"), "failure"), "")
+        expect (Reported::parts cleared, 3))
+
+    // [UI-HOST] [UI-EVENTS]: the phone navigates with its tabs; an unknown tab is reported, never guessed.
+    test ("the iPhone's tabs switch between the investigation and the assistant", \() =>
+        first = Drive::started "ios"
+        assistant = Drive::post (first, Drive::chose ("root", 1, 0, "assistant"))
+        expect (Doc::text (Drive::route assistant, "tab"), "assistant")
+        expect (Drive::keys assistant, "root")
+        expect (Doc::text (Drive::at (assistant, "root", [0]), "selected"), "assistant")
+        back = Drive::post (assistant, Drive::chose ("root", 2, 0, TestLit::kInvestigation))
+        expect (Doc::text (Drive::route back, "tab"), TestLit::kInvestigation)
+        expect (Doc::text (Drive::at (back, "root", [0]), "selected"), TestLit::kInvestigation)
+        lost = Drive::post (back, Drive::chose ("root", 3, 0, "nowhere"))
+        expect (Doc::text (Drive::node (lost, "alert"), "message"), "A control asked for a page that does not exist")
+        expect (Doc::text (Drive::route lost, "tab"), TestLit::kInvestigation))

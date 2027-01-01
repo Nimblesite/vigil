@@ -1,0 +1,51 @@
+// [SECURITY-EVIDENCE-STORED-FINDINGS]: validate storage before defaulting readers run.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import ui::Requests
+import ui::Runtime
+
+(** Stored review history has the exact generated model shape and stable identities. *)
+module SavedFindings
+    fields doc = Shapes::texts (doc, ["id", "category", "rule", "status", "reason"]) && Shapes::object (doc, "evidence") && Lists::all (["firstSeen", "lastSeen", "expires"], \key => Shapes::number (doc, key))
+
+    known doc =
+        area = Doc::text (doc, "category")
+        rule = Doc::text (doc, "rule")
+        status = Doc::text (doc, "status")
+        assessment = Doc::text (Doc::field (doc, "evidence"), "assessment")
+        Areas::key (Areas::named area ?: Files) == area && Rules::key (Rules::named rule ?: Unassessed) == rule && Statuses::key (Statuses::named status ?: Fresh) == status && Rules::key (Rules::named assessment ?: Unassessed) == assessment
+
+    stringFact member = match member
+        JsonMember _ value => Shapes::kind value == "string"
+
+    strings facts = Lists::all (Doc::members facts, stringFact)
+
+    identity doc =
+        finding = Codec::readFinding doc
+        subject = finding.subject
+        // A resolved finding may carry an informational follow-up subject.
+        trim subject.evidenceId != "" && finding.findingId == Findings::identity (finding.findingArea, subject(rule = finding.findingRule))
+
+    valid doc = fields doc && Reports::evidenceProblem (Doc::field (doc, "evidence")) == "" && known doc && strings (Doc::field (Doc::field (doc, "evidence"), "facts")) && identity doc
+
+    decoded rows = match length rows <= Findings::limit && Lists::all (rows, valid) && Lists::distinct (mapList (rows, \item => Doc::text (item, "id")))
+        false => Error(message = "Saved findings contain invalid fields, identities or duplicate entries")
+        true => Success(value = Codec::readFindings (JsonArray rows))
+
+    (** Invalid or oversized storage is an error, never an empty successful queue. *)
+    export read text = match Shapes::storedArray (text, "Saved findings")
+        Error reason => Error(message = reason)
+        Success rows => decoded rows
+
+    (** Recovery guidance remains available after its initial dialog is dismissed. *)
+    export recovery reason = "Saved evidence could not be loaded: findings.json: ${reason}. If the file is corrupt, restore a known-good findings.json backup first. A new scan cannot restore saved review decisions. Reopen Vigil to retry the read and check access to findings.json."
+
+    (** Preserve unknown or failed storage; only an accepted load or confirmed absence permits a write. *)
+    export persist (store, findings) = match store.review.findingsReady
+        false =>
+            reason = Pick::either (store.review.findingsProblem == "", "Saved findings have not finished loading. Wait for the read to finish, or reopen Vigil to retry before saving findings.json.", store.review.findingsProblem)
+            Runtime::step (Flow::alert (store, reason))
+        true => ui::Step(stepStore = store, requests = [Requests::ask ("save:findings", ui::StoreWrite(writeName = "findings.json", writeSlice = "out/findings"))], writes = [Requests::write ("out/findings", Doc::write (Codec::findings findings))])

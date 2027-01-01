@@ -1,0 +1,184 @@
+// Implements [SECURITY-EVIDENCE], [SECURITY-INVESTIGATION-BUILD] and
+// [SECURITY-ATTENTION]: the review queue lists saved findings, inspects the
+// chosen one and applies each decision through its control, saving every
+// decision; a suppression needs a reason, lasts seven days and takes its item
+// off the overview. Driven through the real start/dispatch path with fixture
+// host slices; nothing here touches a device.
+namespace vigiltests
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+import vigil::Codec
+import vigil::Findings
+import vigil::Flow
+import vigil::Time
+
+module ReviewLit
+    export kKnownBuildHelper = "Known build helper from our own toolchain"
+    export kSaveFindings = "save:findings"
+
+(** One saved finding for the seeded hidden Startup item, and the envelopes around reviewing it. *)
+module Reviewed
+    (** The saved finding: the seeded hidden launch item, first seen at launch time. *)
+    export finding () = Findings::create (vigil::Startup, Flags::record ("agent", vigil::HiddenStartup), 1700000000)
+
+    (** The saved finding's identity, which is also its row key. *)
+    export id () = (finding ()).findingId
+
+    (** Host-held slices: the saved findings beside the seeded Startup section. *)
+    export held key = Pick::either (key == "saved/findings", Doc::write (Codec::findings [finding ()]), Seeded::held key)
+
+    (** The envelope after delivering `event` with the saved findings held. *)
+    export post (envelope, event) = Drive::deliver (envelope, event, \key => held key)
+
+    (** The Mac after its saved findings loaded. *)
+    export loaded () = post (Drive::open (Drive::launch ("macos", 0, "[]"), \key => held key), Drive::completed (TestLit::kLoadFindings, TestLit::kFoundTrue))
+
+    (** The revision region `key` was last drawn at across `envelopes`, oldest first. *)
+    export drawn (envelopes, key) = range (0, length envelopes) |> fold 0 (\(best, index) => latest (best, Drive::revision (listGet envelopes index ?: JsonNull, key)))
+
+    latest (best, revision) = Pick::either (revision > best, revision, best)
+
+    (** The envelopes from launch to the saved finding chosen on the review page, oldest first. *)
+    export chosen () =
+        loaded = loaded ()
+        opened = post (loaded, Drive::chose ("sidebar", drawn ([loaded], "sidebar"), 0, "review"))
+        rows = Doc::field (aside loaded, "pane")
+        [loaded, opened, post (opened, Drive::chose ("review", drawn ([loaded, opened], "review"), Doc::number (rows, "event"), id ()))]
+
+    (** The newest of `envelopes`. *)
+    export last envelopes = listGet envelopes (satSub (length envelopes) 1) ?: JsonNull
+
+    (** `envelopes` with the envelope after tapping the decision at `row` and `column`, as last drawn. *)
+    export decide (envelopes, row, column) = listAppend envelopes (post (last envelopes, Drive::tap ("review", drawn (envelopes, "review"), Doc::number (decision (last envelopes, row, column), "event"))))
+
+    (** `envelopes` with the envelope after typing `note` into the investigation note. *)
+    export note (envelopes, text) = listAppend envelopes (post (last envelopes, Drive::chose ("review", drawn (envelopes, "review"), Doc::number (Shown::part (investigation (last envelopes), 0), "event"), text)))
+
+    (** The review page's list and inspector. *)
+    export aside envelope = Drive::at (envelope, "review", [1])
+
+    (** The review inspector: the chosen finding's evidence and investigation, or a prompt to choose one. *)
+    export detail envelope = Doc::field (aside envelope, "aside")
+
+    (** The investigation section: the note, the decisions, the stored reason and any expiry. *)
+    export investigation envelope = Shown::part (detail envelope, 1)
+
+    (** The decision button at `row` and `column` of the decisions. *)
+    export decision (envelope, row, column) = Shown::part (Shown::part (Shown::part (investigation envelope, 1), row), column)
+
+    (** The first stored finding. *)
+    export stored envelope = listGet (Doc::items (Doc::field (Doc::field (Drive::store envelope, "review"), "findings"))) 0 ?: JsonNull
+
+    (** Host-held slices for narrowing: a Startup section holding the hidden item and one plain helper. *)
+    export mixed key = Pick::either (key == Flow::section "startup", Codec::sectionText (Flags::section (vigil::Startup, vigil::Partial, [Flags::record ("agent", vigil::HiddenStartup), Flags::record ("helper", vigil::Information)])), "")
+
+    (** The row keys the investigation page's inventory lists. *)
+    export listed envelope = join (mapList (Doc::items (Doc::field (Drive::node (envelope, "inventory"), "rows")), \row => Doc::text (row, "key"))) ","
+
+    (** The text an envelope wrote to host slice `key`, or "" when it wrote none. *)
+    export written (envelope, key) = match Lists::find (Doc::items (Doc::field (envelope, "slices")), \item => Doc::text (item, "key") == key)
+        Success item => Doc::text (item, "text")
+        Error _ => ""
+
+(** The review queue's cases: listing, inspecting, each decision and its save, the overview after suppression, and the investigation page's narrowing controls ([SECURITY-EVIDENCE]). *)
+reviewSuite () =
+    // [SECURITY-EVIDENCE] [SECURITY-INVESTIGATION-BUILD]: saved findings load before collection and are listed for review.
+    test ("the review queue lists saved findings and choosing one inspects it beside the list", \() =>
+        loaded = Reviewed::loaded ()
+        expect (Drive::tickets loaded, TestLit::kLoadBaselines)
+        expect (Doc::text (Reviewed::stored loaded, "id"), Reviewed::id ())
+        opened = Reviewed::post (loaded, Drive::chose ("sidebar", Reviewed::drawn ([loaded], "sidebar"), 0, "review"))
+        expect (Doc::text (Drive::route opened, "tab"), "review")
+        expect (Doc::text (Drive::at (opened, "root", [0, 1]), "key"), "review")
+        rows = Doc::field (Reviewed::aside loaded, "pane")
+        expect (Doc::text (rows, "kind"), "rows")
+        expect (length (Doc::items (Doc::field (rows, "rows"))), 1)
+        row = listGet (Doc::items (Doc::field (rows, "rows"))) 0 ?: JsonNull
+        expect (Doc::text (row, "key"), Reviewed::id ())
+        expect (Shown::text (Doc::field (row, "child"), 0), "Startup · new")
+        expect (Shown::text (Doc::field (row, "child"), 1), "agent")
+        expect (Shown::text (Reviewed::detail loaded, 0), "Select a finding to review it.")
+        chosen = Reviewed::post (opened, Drive::chose ("review", Reviewed::drawn ([loaded, opened], "review"), Doc::number (rows, "event"), Reviewed::id ()))
+        expect (Doc::text (Doc::field (Drive::store chosen, "review"), "chosen"), Reviewed::id ())
+        evidence = Shown::part (Reviewed::detail chosen, 0)
+        expect (Doc::text (evidence, "title"), "Evidence")
+        expect (Shown::text (evidence, 1), "agent")
+        expect (contains (Doc::write evidence) "warnings.md", true)
+        expect (contains (Doc::write evidence) "does not prove execution", true)
+        expect (Doc::text (Shown::part (evidence, 7), "value"), "new")
+        expect (Doc::text (Doc::field (Reviewed::aside chosen, "pane"), "selected"), Reviewed::id ())
+        expect (Doc::text (Reviewed::investigation chosen, "title"), "Investigation")
+        expect (Doc::text (Reviewed::decision (chosen, 0, 0), "label"), "Acknowledge")
+        expect (Doc::flag (Reviewed::decision (chosen, 1, 0), "enabled"), false))
+
+    // [SECURITY-INVESTIGATION-BUILD]: every decision is applied through its control and saved at once.
+    test ("acknowledge, investigate and reopen each apply through their control and save the findings", \() =>
+        chosen = Reviewed::chosen ()
+        acknowledged = Reviewed::decide (chosen, 0, 0)
+        expect (Doc::text (Reviewed::stored (Reviewed::last acknowledged), "status"), "acknowledged")
+        expect (Drive::tickets (Reviewed::last acknowledged), ReviewLit::kSaveFindings)
+        expect (contains (Reviewed::written (Reviewed::last acknowledged, TestLit::kOutFindings)) "\"status\":\"acknowledged\"", true)
+        expect (Doc::text (Doc::field (listGet (Doc::items (Doc::field (Doc::field (Reviewed::aside (Reviewed::last acknowledged), "pane"), "rows"))) 0 ?: JsonNull, "child"), "kind"), "stack")
+        expect (Shown::text (Doc::field (listGet (Doc::items (Doc::field (Doc::field (Reviewed::aside (Reviewed::last acknowledged), "pane"), "rows"))) 0 ?: JsonNull, "child"), 0), "Startup · acknowledged")
+        investigating = Reviewed::decide (acknowledged, 0, 1)
+        expect (Doc::text (Reviewed::stored (Reviewed::last investigating), "status"), "investigating")
+        expect (Drive::tickets (Reviewed::last investigating), ReviewLit::kSaveFindings)
+        expect (contains (Reviewed::written (Reviewed::last investigating, TestLit::kOutFindings)) "\"status\":\"investigating\"", true)
+        expect (Doc::text (Shown::part (Shown::part (Reviewed::detail (Reviewed::last investigating), 0), 7), "value"), "investigating")
+        reopened = Reviewed::decide (investigating, 1, 1)
+        expect (Doc::text (Reviewed::stored (Reviewed::last reopened), "status"), "new")
+        expect (Drive::tickets (Reviewed::last reopened), ReviewLit::kSaveFindings)
+        expect (contains (Reviewed::written (Reviewed::last reopened, TestLit::kOutFindings)) "\"status\":\"new\"", true))
+
+    // [SECURITY-EVIDENCE] [SECURITY-ATTENTION]: a suppression needs a reason, lasts seven days and takes its item off the overview.
+    test ("a suppression needs a reason, lasts seven days, is saved and takes its item off the overview", \() =>
+        chosen = Reviewed::chosen ()
+        expect (Doc::text (Drive::at (Reviewed::last chosen, "attention", [0, 2]), "text"), "1 warning needs a look.")
+        counted = listGet (Doc::items (Doc::field (Drive::at (Reviewed::loaded (), "sidebar", [1]), "rows"))) 0 ?: JsonNull
+        expect (Shown::kinds (Doc::field (counted, "child")), "label,spacer,badge")
+        expect (Doc::text (Shown::part (Doc::field (counted, "child"), 2), "label"), "1")
+        blank = Reviewed::decide (chosen, 1, 0)
+        expect (Doc::text (Reviewed::stored (Reviewed::last blank), "status"), "new")
+        expect (Drive::tickets (Reviewed::last blank), "")
+        expect (join (Doc::texts (Reviewed::last blank, "diagnostics")) ";", "")
+        expect (Doc::flag (Drive::node (Reviewed::last blank, "alert"), "visible"), true)
+        expect (Doc::text (Drive::node (Reviewed::last blank, "alert"), "message"), "Suppression needs a reason and expiry within 90 days.")
+        noted = Reviewed::note (chosen, ReviewLit::kKnownBuildHelper)
+        expect (Doc::text (Doc::field (Drive::store (Reviewed::last noted), "review"), "note"), ReviewLit::kKnownBuildHelper)
+        expect (Doc::flag (Reviewed::decision (Reviewed::last noted, 1, 0), "enabled"), true)
+        suppressed = Reviewed::decide (noted, 1, 0)
+        saved = Reviewed::stored (Reviewed::last suppressed)
+        expect (Doc::text (saved, "status"), "suppressed")
+        expect (Doc::number (saved, "expires"), satAdd 1700000005 (Time::days 7))
+        expect (Doc::text (saved, "reason"), ReviewLit::kKnownBuildHelper)
+        expect (Drive::tickets (Reviewed::last suppressed), ReviewLit::kSaveFindings)
+        expect (contains (Reviewed::written (Reviewed::last suppressed, TestLit::kOutFindings)) "\"status\":\"suppressed\"", true)
+        expect (contains (Shown::text (Reviewed::investigation (Reviewed::last suppressed), 3)) "Suppression expires", true)
+        expect (Doc::text (Drive::at (Reviewed::last suppressed, "attention", [0, 2]), "text"), "No findings from implemented rules. Safety unknown.")
+        overview = listGet (Doc::items (Doc::field (Drive::at (Reviewed::last suppressed, "sidebar", [1]), "rows"))) 0 ?: JsonNull
+        expect (Shown::kinds (Doc::field (overview, "child")), "label,spacer"))
+
+    // [SECURITY-INVESTIGATION-BUILD] [DESIGN-EVIDENCE]: "Only items to review" and the filter narrow the visible list; collected evidence is unchanged.
+    test ("only items to review and the filter field narrow the investigation list without changing evidence", \() =>
+        first = Drive::open (Drive::launch ("macos", 0, "[\"--page\",\"startup\"]"), \key => Reviewed::mixed key)
+        expect (Doc::text (Drive::node (first, TestLit::kInvestigation), "title"), "Startup")
+        expect (Reviewed::listed first, "agent,helper")
+        expect (Doc::text (Drive::at (first, TestLit::kInvestigation, [1, 0, 0]), "text"), "2 entries")
+        toggle = Drive::at (first, TestLit::kInvestigation, [1, 3])
+        expect (Doc::text (toggle, "label"), "Only items to review")
+        expect (Doc::flag (toggle, "on"), false)
+        narrowed = Drive::deliver (first, Drive::turned (TestLit::kInvestigation, 1, Doc::number (toggle, "event"), true), \key => Reviewed::mixed key)
+        expect (Doc::flag (Doc::field (Drive::store narrowed, "query"), "reviewOnly"), true)
+        expect (Reviewed::listed narrowed, "agent")
+        expect (Doc::text (Drive::at (narrowed, TestLit::kInvestigation, [1, 0, 0]), "text"), "1 entries")
+        widened = Drive::deliver (narrowed, Drive::turned (TestLit::kInvestigation, 2, Doc::number (toggle, "event"), false), \key => Reviewed::mixed key)
+        expect (Reviewed::listed widened, "agent,helper")
+        field = listGet (Doc::items (Doc::field (Drive::node (first, TestLit::kInvestigation), "toolbar"))) 2 ?: JsonNull
+        expect (Doc::text (field, "label"), "Filter")
+        filtered = Drive::deliver (widened, Drive::chose (TestLit::kInvestigation, 3, Doc::number (field, "event"), "HELP"), \key => Reviewed::mixed key)
+        expect (Doc::text (Doc::field (Drive::store filtered, "query"), "text"), "HELP")
+        expect (Reviewed::listed filtered, "helper")
+        expect (Doc::text (Drive::at (filtered, TestLit::kInvestigation, [1, 0, 0]), "text"), "1 entries")
+        expect (contains (Drive::keys filtered) "sidebar", false))

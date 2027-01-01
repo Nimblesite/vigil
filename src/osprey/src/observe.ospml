@@ -1,0 +1,160 @@
+// Implements [SECURITY-COLLECTORS-NETWORK] and [SECURITY-COLLECTORS-IDENTITY]:
+// socket metadata snapshots, signature validation before trusting
+// entitlements, and running-application state matched by PID and launch time.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Pick
+
+type SocketScan =
+    socketPid : string
+    socketCommand : string
+    descriptor : string
+    protocol : string
+    endpoint : string
+    socketState : string
+    pending : bool
+    found : List<Evidence>
+    socketError : string
+
+type Running =
+    runningPid : int
+    launched : float
+    active : bool
+    hiddenWindows : bool
+    policy : string
+
+(** Parses `lsof` output into socket records; incomplete metadata is an error, never a clean result ([SECURITY-COLLECTORS-NETWORK]). *)
+module Sockets
+    empty = SocketScan(socketPid = "", socketCommand = "", descriptor = "", protocol = "", endpoint = "", socketState = "", pending = false, found = [], socketError = "")
+
+    (** The socket being read becomes a record; incomplete metadata is an error, never a clean result. *)
+    flush (scan, now) =
+        cleared = scan(descriptor = "", protocol = "", endpoint = "", socketState = "", pending = false)
+        match scan.pending
+            false => scan
+            true => match scan.socketPid != "" && scan.descriptor != "" && scan.endpoint != ""
+                false => cleared(socketError = "Incomplete socket metadata; no clean-network conclusion is available")
+                true => cleared(found = listAppend scan.found (socket (scan, now)))
+
+    // v0.23.0 inferred structural-row formatting crashes; the synthetic socket regression pins this boundary.
+    socket : (SocketScan, int) -> Evidence
+    socket (scan, now) =
+        title = Pick::either (scan.socketCommand == "", "Process ${scan.socketPid}", scan.socketCommand)
+        protocolText = Pick::either (scan.protocol == "", "Unknown protocol", scan.protocol)
+        stateText = Pick::either (scan.socketState == "", "State unavailable", scan.socketState)
+        Parse::evidence ("${scan.socketPid}:${scan.descriptor}:${scan.endpoint}", title, "${protocolText} · ${scan.endpoint} · ${stateText}", "", "lsof numeric socket metadata", now, [Facts::fact ("pid", scan.socketPid), Facts::fact ("endpoint", scan.endpoint), Facts::fact ("protocol", Pick::either (scan.protocol == "", "unknown", scan.protocol)), Facts::fact ("state", Pick::either (scan.socketState == "", "unknown", scan.socketState)), Facts::fact ("attribution", "unverified PID snapshot")])
+
+    field : (SocketScan, string, string) -> SocketScan
+    field (scan, key, value) = match key
+        "c" => scan(socketCommand = value)
+        "f" => scan(descriptor = value, pending = true)
+        "P" => scan(protocol = value, pending = true)
+        "n" => scan(endpoint = value, pending = true)
+        "t" => scan(pending = true)
+        "T" => Pick::either (startsWith value "ST=", scan(socketState = drop value 3), scan)
+        _ => scan
+
+    process : (SocketScan, string) -> SocketScan
+    process (scan, value) = match (parseInt value ?: 0 - 1) >= 0
+        true => scan(socketPid = value, socketCommand = "")
+        false => scan(socketError = "Invalid socket PID")
+
+    line (scan, text, now) =
+        key = take text 1
+        value = drop text 1
+        ready = Pick::either (key == "p" || key == "f", flush (scan, now), scan)
+        Pick::either (key == "p", process (ready, value), field (ready, key, value))
+
+    (** `lsof -nP -i -FpcfnPtT` field output. *)
+    export decode (text, now) =
+        rows = filterList (lines text, \row => row != "")
+        scanned = flush (range (0, length rows) |> fold empty (\(scan, index) => line (scan, listGet rows index ?: "", now)), now)
+        match scanned.socketError
+            "" => Success(value = scanned.found)
+            problem => Error(message = problem)
+
+(** Records what signature validation and entitlements showed about an app ([SECURITY-COLLECTORS-IDENTITY]). *)
+module Signing
+    (** The local verifier used by both execution and the recorded receipt. *)
+    export tool = "/usr/bin/codesign"
+
+    (** The actual verification arguments, including the selected bundle path. *)
+    export arguments path = ["--verify", "--deep", "--strict", path]
+
+    (** The signature check for the bundle at `path`, bounded to a minute; Xcode-sized bundles take about 20 seconds. *)
+    export verify path = ui::Run(executable = tool, arguments = arguments path, timeout = 60000, outputLimit = 8000000, plist = false, runSlice = "work/run")
+
+    (** The entitlement read for a bundle whose signature validated, converted to JSON by the host. *)
+    export read path = ui::Run(executable = tool, arguments = ["-d", "--entitlements", "-", "--xml", path], timeout = 10000, outputLimit = 8000000, plist = true, runSlice = "work/run")
+
+    proof (record, result, status, now) =
+        values = [Facts::fact ("check.signature.result", result), Facts::fact ("check.signature.exit", status), Facts::fact ("check.signature.completed", toString now), Facts::fact ("check.signature.command", "${tool} ${join (arguments record.path) " "}")]
+        foldList (values, record.facts, \(facts, item) => Facts::set (facts, item.factKey, item.factValue))
+
+    verifiedFacts (facts, keys, sandbox) = Facts::set (Facts::set (Facts::set (facts, "signing", "valid"), "sandbox", sandbox), "entitlements", join (Lists::sortBy (keys, \(a, b) => a < b)) "\n")
+
+    keyOf member = match member
+        JsonMember key _ => key
+
+    (** Entitlements as JSON converted by the host from `codesign --xml` output; null means none. *)
+    export entitlements value = match Shapes::kind value
+        "null" => Success(value = [])
+        "object" => Success(value = mapList (Doc::members value, \member => keyOf member))
+        _ => Error(message = "Unrecognized entitlement output; sandbox status is unknown")
+
+    (** `record` once its signature validated: the source names the check, and the facts gain the entitlement keys and whether the app sandbox is present. *)
+    export verified (record, keys, value, now) =
+        sandbox = Pick::either (jsonBool (Doc::field (value, "com.apple.security.app-sandbox")) ?: false, "present", "absent")
+        record(source = "codesign --verify --deep --strict; validated on-disk entitlement evidence", observed = now, facts = verifiedFacts (proof (record, "valid", "0", now), keys, sandbox))
+
+    (** `record` whose signature validated but whose entitlements could not be read: the sandbox stays unknown. *)
+    export unreadable (record, problem, now) = record(observed = now, source = "codesign --verify --deep --strict; entitlements unreadable", summary = "${record.summary} Entitlements could not be read: ${problem}; sandbox status is unknown.", facts = Facts::set (Facts::set (proof (record, "valid", "0", now), "signing", "valid"), "sandbox", "unknown"))
+
+    (** `record` when signature verification did not succeed: it says so in the summary and marks signing unverified and the sandbox unknown, never a malware verdict. *)
+    export unverified : (Evidence, string, int, string) -> Evidence
+    unverified (record, problem, now, status) = record(observed = now, summary = "${record.summary}\nSignature verification did not succeed: ${problem}. This is not a malware verdict.", facts = Facts::set (Facts::set (proof (record, "failed", status, now), "signing", "unverified"), "sandbox", "unknown"))
+
+(** The running applications the host reports, used to annotate processes. *)
+module RunningApps
+    read doc = Running(runningPid = Doc::number (doc, "pid"), launched = jsonFloat (Doc::field (doc, "launched")) ?: 0.0, active = Doc::flag (doc, "active"), hiddenWindows = Doc::flag (doc, "hidden"), policy = Doc::text (doc, "policy"))
+
+    // [SECURITY-COLLECTORS-IDENTITY-RUNNING]: defaults cannot establish observed state.
+    launch doc = (Shapes::number (doc, "launched") || Shapes::kind (Doc::field (doc, "launched")) == "float") && (jsonFloat (Doc::field (doc, "launched")) ?: 0.0) > 0.0
+
+    identity doc = Shapes::number (doc, "pid") && Doc::number (doc, "pid") > 0 && launch doc
+
+    flags doc = Shapes::kind (Doc::field (doc, "active")) == "bool" && Shapes::kind (Doc::field (doc, "hidden")) == "bool"
+
+    valid doc = identity doc && flags doc && Lists::any (["regular", "accessory", "prohibited", "unknown"], \policy => Doc::text (doc, "policy") == policy)
+
+    (** Validated running observations; missing or ambiguous identity/state is an error. *)
+    export decode doc =
+        items = Doc::items doc
+        match Shapes::kind doc == "array" && Lists::all (items, valid) && Lists::distinct (mapList (items, \item => toString (Doc::number (item, "pid"))))
+            true => Success(value = mapList (items, read))
+            false => Error(message = "Malformed running-application receipt: identity or state metadata is unavailable, invalid or ambiguous.")
+
+    near (a, b) = match a >= b
+        true => a - b < 1.0
+        false => b - a < 1.0
+
+    matches : (Evidence, Running) -> bool
+    matches (record, app) = match Time::launched (Facts::get (record.facts, "started"))
+        Success started => (parseInt (Facts::get (record.facts, "pid")) ?: 0 - 1) == app.runningPid && near (app.launched, toFloat started)
+        Error _ => false
+
+    note : (Evidence, Running) -> Evidence
+    note (record, app) =
+        shown = Pick::either (app.active, "Frontmost at observation time", "Background at observation time")
+        facts = Facts::set (Facts::set (Facts::set (record.facts, "applicationState", shown), "hiddenWindows", toString app.hiddenWindows), "activationPolicy", app.policy)
+        record(source = "${record.source}; NSWorkspace application state matched by PID and launch time", facts = facts)
+
+    annotateOne (record, apps) = match Lists::find (apps, \app => matches (record, app))
+        Success app => note (record, app)
+        Error _ => record
+
+    (** Adds application state only where PID and launch time both match. *)
+    export annotate : (List<Evidence>, List<Running>) -> List<Evidence>
+    annotate (records, apps) = mapList (records, \record => annotateOne (record, apps))

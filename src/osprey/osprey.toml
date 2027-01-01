@@ -1,0 +1,8 @@
+[project]
+name = "vigil"
+source_roots = ["../../target/osprey/packages/@osprey/graphics/src", "../../target/osprey/packages/@osprey/json/src", "../../target/osprey/packages/@osprey/native/src", "src", "main.ospml"]
+default_namespace = "app"
+entry = "main.ospml"
+
+[modules]
+allow_wildcard_imports = false

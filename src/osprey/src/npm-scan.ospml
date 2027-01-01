@@ -1,0 +1,78 @@
+// [SECURITY-MACHINE-CVE-TOOLS-DELIVERY]: shell-free, opt-in, pinned scanner execution.
+namespace vigil
+
+import ui::Doc
+import ui::Lists
+import ui::Runtime
+
+(** OSV-Scanner v2.7.1 release digests from google/osv-scanner's published assets. *)
+module NpmScan
+    tool context = "${context.home}/.local/bin/osv-scanner"
+    cache context = "${context.home}/Library/Caches/local.vigil.security/osv"
+    database context = "${cache context}/osv-scalibr/npm/all.zip"
+    hashes = ["b22c02877a811c8f78956e8643efa554932b7378f590d13f8e97d4e9448a29f3", "b8420d5485ba792626315f1bf9a5a2046e971d38eea75bf9090c38852dbc3b1b"]
+
+    (** Only the named operation's outstanding generation may consume these stages. *)
+    export owns stage = Lists::any (["npm-choose", "npm-tool", "npm-scan", "npm-database", "npm-files"], \name => name == stage)
+
+    (** Operational errors retain earlier warning evidence and tell the user how to retry. *)
+    export failed (store, problem) = Supplements::failed (store, "npm vulnerability check incomplete: ${problem}. Install the official OSV-Scanner 2.7.1 Darwin binary at ~/.local/bin/osv-scanner, verify its published checksum, select the installed node_modules folder and retry. Database download requires connectivity; installed metadata stays local.")
+
+    (** No implicit command or disclosure; a chosen folder bounds the approved installed scan. *)
+    export begin (context, store) = match context.platform == "macos" && store.query.consent && store.activity.busy == false && store.route.tab == "investigation" && store.focus.focusArea == (Packages)
+        false => Runtime::step (Flow::alert (store, "Approve the described package check before scanning installed npm tools."))
+        true => Supplements::begin (store, "npm-choose", "Choose an installed node_modules folder…", ui::ChooseFolder)
+
+    chosen (context, store, result) = match Results::cancelled result
+        true => Runtime::step (Flow::progress (store, false, "npm check cancelled"))
+        false => match NpmData::root (Results::chosen result)
+            false => failed (store, "Choose an absolute node_modules folder without traversal components")
+            true =>
+                scan = store.scan
+                query = store.query
+                ready = store(scan = scan(folder = Results::chosen result, partial = [], inspecting = ""), query = query(consent = false))
+                Flow::ask (ready, "npm-tool", ui::Fingerprint(file = tool context, fileLimit = 150000000), [])
+
+    fingerprint (result, path) = Shapes::texts (result, ["path", "sha256"]) && Doc::text (result, "path") == path && Shapes::digest (Doc::text (result, "sha256")) && Shapes::number (result, "bytes") && Doc::number (result, "bytes") > 0
+    command (context, folder) = ui::Run(executable = "/usr/bin/env", arguments = ["OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=${cache context}", tool context, "scan", "source", "--offline", "--download-offline-databases", "--no-resolve", "--all-vulns", "--all-packages", "--recursive", "--no-ignore", "--experimental-no-default-plugins", "--experimental-plugins=javascript/packagejson", "--config=/dev/null", "--format=json", folder], timeout = 300000, outputLimit = 8000000, plist = false, runSlice = "work/run")
+
+    trusted (context, store, result) = match fingerprint (result, tool context) && Lists::any (hashes, \hash => hash == Doc::text (result, "sha256"))
+        false => failed (store, "Scanner bytes do not match the approved published release")
+        true =>
+            scan = store.scan
+            Flow::ask (store(scan = scan(inspecting = Doc::text (result, "sha256"))), "npm-scan", command (context, scan.folder), [])
+
+    report (context, store, text) = match NpmData::read (text, store.scan.folder)
+        Error problem => failed (store, problem)
+        Success doc =>
+            scan = store.scan
+            ready = store(scan = scan(partial = NpmData::records (doc, scan.inspecting, context.now)))
+            Flow::ask (ready, "npm-database", ui::Fingerprint(file = database context, fileLimit = 500000000), [])
+
+    scanned (context, store, result) = match Results::ran (result, perform ui::Slices.fetch "work/run")
+        Error problem => failed (store, problem)
+        Success run => match run.exitStatus == 0 || run.exitStatus == 1
+            false => failed (store, "OSV exited ${run.exitStatus}: ${take run.stderr 500}; no completed scan established")
+            true => report (context, store, run.stdout)
+
+    sourced (context, store, result) = match fingerprint (result, database context)
+        false => failed (store, "The npm database fingerprint is missing or invalid")
+        true =>
+            scan = store.scan
+            records = mapList (scan.partial, \record => record(facts = Facts::set (Facts::set (record.facts, "npm.database.sha256", Doc::text (result, "sha256")), "npm.database.source", "https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip")))
+            Flow::ask (store(scan = scan(partial = records)), "npm-files", ui::ReadTexts(texts = mapList (records, \record => record.path), textLimit = 1000000, textSlice = "work/texts"), [])
+
+    finished (context, store) =
+        previous = Flow::collected ([], Packages) ?: Flow::failed (Packages, "No earlier package evidence", context.now)
+        section = NpmData::section (store.scan.partial, Results::texts (perform ui::Slices.fetch "work/texts"), store.scan.folder, previous, context.now)
+        scan = store.scan
+        Scanning::replace (context, store(scan = scan(partial = [], inspecting = "")), section, [])
+
+    (** Each phase has its own owned host receipt; failed checks never synthesize a no-match. *)
+    export completed (context, store, stage, result) = match stage
+        "npm-choose" => chosen (context, store, result)
+        "npm-tool" => trusted (context, store, result)
+        "npm-scan" => scanned (context, store, result)
+        "npm-database" => sourced (context, store, result)
+        "npm-files" => finished (context, store)
+        _ => Runtime::step store
